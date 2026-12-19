@@ -53,6 +53,21 @@ describe("Mood Check-in Endpoints & Schema Compatibility", () => {
     expect(res.body.status).toBe("fail");
   });
 
+  it("ignores spoofed userId on POST /api/moods", async () => {
+    const fakeOtherUserId = "000000000000000000000001";
+    const res = await request(app)
+      .post("/api/moods")
+      .set("Cookie", `token=${userToken}`)
+      .send({
+        userId: fakeOtherUserId,
+        mood: "calm",
+        moodScore: 7,
+      });
+
+    expect(res.status).toBe(201);
+    expect(String(res.body.data.moodCheckIn.userId)).toBe(String(user._id));
+  });
+
   it("every value in frontend MOOD_VALUES is accepted by the backend schema enum", async () => {
     let frontendMoods;
     try {

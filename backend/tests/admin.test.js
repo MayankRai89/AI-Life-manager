@@ -112,7 +112,11 @@ describe("Admin Endpoints", () => {
 
     // Explicitly verify forbidden keys do not exist in feedback item objects
     const items = feedbackRes.body.data?.items || [];
+    expect(items.length).toBe(1);
     for (const item of items) {
+      expect(item.id).toBeTruthy();
+      expect(item.anonId).toBeTruthy();
+      expect(item.providerUsed).toBe("gemini");
       expect(item.email).toBeUndefined();
       expect(item.name).toBeUndefined();
       expect(item.userId).toBeUndefined();

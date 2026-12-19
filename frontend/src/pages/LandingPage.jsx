@@ -41,6 +41,71 @@ export function LandingPage() {
     { id: "stressed", label: "Stressed", emoji: "🌊", tag: "Decompression" },
   ];
 
+  const moodPreviews = {
+    motivated: {
+      badge: "High Output",
+      summary:
+        "You're running at 9/10 momentum with low stress. Tackle your highest-leverage deep work early, then ride the afternoon energy to close lingering loops.",
+      step1: { title: "Ship feature architecture milestone", desc: "Peak deep-focus sprint", time: "09:00 - 11:00" },
+      step2: { title: "Quick stretch & protein break", desc: "Keep energy sustained without crashing", time: "11:15 - 11:30" },
+      score1: 98,
+      task1: "Finalize API & deployment plan",
+      nudge: "Protect flow: mute chat notifications until noon.",
+    },
+    calm: {
+      badge: "Balanced",
+      summary:
+        "Energy is optimal at 7/10 with low cognitive friction. We scheduled your deep architecture drafting during your peak clarity window (09:30–11:30), followed by an outdoor walking break.",
+      step1: { title: "Draft project architecture proposal", desc: "Deep analytical focus window", time: "09:30 - 11:30" },
+      step2: { title: "30-min mindful walk & hydration", desc: "Sensory reset before afternoon syncs", time: "12:30 - 13:00" },
+      score1: 94,
+      task1: "Review Q3 wellness & focus report",
+      nudge: "Drink water & rest eyes for 20 seconds.",
+    },
+    content: {
+      badge: "Steady Flow",
+      summary:
+        "A balanced, grounded headspace is ideal for steady creative progress and clearing medium-priority backlog items at an unhurried rhythm.",
+      step1: { title: "Organize weekly sprint priorities", desc: "Calm strategic planning", time: "10:00 - 10:45" },
+      step2: { title: "Light creative review & tea break", desc: "Maintain sustainable momentum", time: "13:30 - 14:00" },
+      score1: 89,
+      task1: "Outline next week's milestones",
+      nudge: "Celebrate one small win before lunch.",
+    },
+    tired: {
+      badge: "Light Load",
+      summary:
+        "Low battery detected (3/10 energy). Today is about gentle momentum—focus on one small low-friction task, defer complex decisions, and prioritize recovery.",
+      step1: { title: "Clear 3 quick inbox replies", desc: "Low cognitive demand warm-up", time: "10:30 - 10:55" },
+      step2: { title: "20-min screen-free rest & water", desc: "Restore focus without pushing harder", time: "13:00 - 13:20" },
+      score1: 72,
+      task1: "Tidy notes & postpone heavy work",
+      nudge: "Step away from screens for 5 minutes and hydrate.",
+    },
+    anxious: {
+      badge: "Grounding",
+      summary:
+        "When thoughts feel busy, shrink the scope. We picked one clear, concrete 20-minute task to rebuild clarity and calm before tackling anything larger.",
+      step1: { title: "Write down top 2 worries & next step", desc: "Externalize racing thoughts", time: "09:30 - 09:50" },
+      step2: { title: "4-7-8 box breathing reset", desc: "Lower nervous system tension", time: "11:00 - 11:10" },
+      score1: 80,
+      task1: "Pick one tiny concrete action",
+      nudge: "Inhale 4s, hold 4s, exhale 6s. One step at a time.",
+    },
+    stressed: {
+      badge: "Decompress",
+      summary:
+        "High tension right now (8/10 stress). Only keep truly urgent items on today's plate—give yourself explicit permission to move the rest to tomorrow.",
+      step1: { title: "Reschedule non-urgent meetings", desc: "Reclaim breathing room immediately", time: "09:15 - 09:30" },
+      step2: { title: "15-min walk outside without phone", desc: "Reset cortisol & regain perspective", time: "12:00 - 12:15" },
+      score1: 76,
+      task1: "Finish single urgent blocker only",
+      nudge: "Unclench your jaw, drop your shoulders, drink water.",
+    },
+  };
+
+  const currentPreview = moodPreviews[activeMoodMock] || moodPreviews.calm;
+
   return (
     <div className="min-h-screen bg-[#fbfdfc] text-slate-800 selection:bg-teal-100 selection:text-teal-900 font-sans antialiased overflow-x-hidden">
       {/* 1. NAVBAR */}
@@ -195,9 +260,9 @@ export function LandingPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 border border-teal-200/60 px-3 py-1 text-[11px] font-semibold text-teal-700">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 border border-teal-200/60 px-3 py-1 text-[11px] font-semibold text-teal-700 capitalize">
                     <span className="h-2 w-2 rounded-full bg-teal-500 animate-ping" />
-                    Mood State: Calm & Centered
+                    Mood State: {activeMoodMock}
                   </span>
                 </div>
               </div>
@@ -255,15 +320,12 @@ export function LandingPage() {
                       </h4>
                     </div>
                     <span className="text-[10px] font-bold text-teal-700 bg-teal-100/80 px-2 py-0.5 rounded-full">
-                      Pacing: Balanced
+                      Pacing: {currentPreview.badge}
                     </span>
                   </div>
 
                   <p className="text-xs text-slate-600 leading-relaxed bg-white p-3 rounded-xl border border-slate-200/60">
-                    "Energy is optimal at 7/10 with low cognitive friction. We
-                    scheduled your deep architecture drafting during your peak
-                    clarity window (09:30–11:30), followed by an outdoor walking
-                    break."
+                    &ldquo;{currentPreview.summary}&rdquo;
                   </p>
 
                   {/* Step Sequence */}
@@ -275,15 +337,15 @@ export function LandingPage() {
                         </span>
                         <div>
                           <p className="font-bold text-slate-800 text-[11px]">
-                            Draft project architecture proposal
+                            {currentPreview.step1.title}
                           </p>
                           <p className="text-[10px] text-slate-400">
-                            Deep analytical focus window
+                            {currentPreview.step1.desc}
                           </p>
                         </div>
                       </div>
                       <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
-                        09:30 - 11:30
+                        {currentPreview.step1.time}
                       </span>
                     </div>
 
@@ -294,15 +356,15 @@ export function LandingPage() {
                         </span>
                         <div>
                           <p className="font-bold text-slate-800 text-[11px]">
-                            30-min mindful walk & hydration
+                            {currentPreview.step2.title}
                           </p>
                           <p className="text-[10px] text-slate-400">
-                            Sensory reset before afternoon syncs
+                            {currentPreview.step2.desc}
                           </p>
                         </div>
                       </div>
                       <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
-                        12:30 - 13:00
+                        {currentPreview.step2.time}
                       </span>
                     </div>
                   </div>
@@ -325,14 +387,14 @@ export function LandingPage() {
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-full">
                         <Zap className="h-2.5 w-2.5 text-teal-600 fill-teal-600" />
-                        AI Score: 94
+                        AI Score: {currentPreview.score1}
                       </span>
                       <span className="text-[10px] font-medium text-slate-400">
                         45 min
                       </span>
                     </div>
                     <p className="text-xs font-bold text-slate-800">
-                      Review Q3 wellness & focus report
+                      {currentPreview.task1}
                     </p>
                     <p className="text-[10px] text-teal-700 italic">
                       High impact, aligns with morning focus
@@ -360,7 +422,7 @@ export function LandingPage() {
                   {/* Floating Gentle Nudge in Mockup */}
                   <div className="rounded-xl bg-gradient-to-r from-teal-50 to-emerald-50 border border-teal-200 p-2.5 flex items-center gap-2.5 text-[11px] text-teal-900 font-medium">
                     <Droplets className="h-4 w-4 text-teal-600 shrink-0" />
-                    <span>Gentle Nudge: Drink water & rest eyes 20 secs.</span>
+                    <span>Gentle Nudge: {currentPreview.nudge}</span>
                   </div>
                 </div>
               </div>
@@ -655,7 +717,7 @@ export function LandingPage() {
                 Privacy
               </Link>
               <a
-                href="https://github.com"
+                href="https://github.com/MayankRai89/AI-Life-manager"
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 hover:text-slate-800 transition"

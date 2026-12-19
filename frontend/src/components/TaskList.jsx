@@ -6,6 +6,7 @@ import {
   toggleStatus,
   removeTask,
   setFilter,
+  clearTaskError,
 } from "../redux/slices/taskSlice";
 import { fetchAIPrioritizedTasks } from "../redux/slices/aiSlice";
 import { Button } from "./ui/Button";
@@ -33,11 +34,12 @@ import {
 
 export function TaskList({ showHeader = true, maxItems = null }) {
   const dispatch = useDispatch();
-  const { tasks, filter, loading } = useSelector((state) => state.tasks);
+  const { tasks, filter, loading, error: taskError } = useSelector((state) => state.tasks);
   const { loadingScores, scoresError } = useSelector((state) => state.ai);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
+  const [formError, setFormError] = useState("");
 
   // Form state
   const [title, setTitle] = useState("");
@@ -59,6 +61,7 @@ export function TaskList({ showHeader = true, maxItems = null }) {
     setDueDate(new Date().toISOString().split("T")[0]);
     setDueTime("17:00");
     setEstimatedDuration("30");
+    setFormError("");
     setIsModalOpen(true);
   };
 
@@ -75,12 +78,14 @@ export function TaskList({ showHeader = true, maxItems = null }) {
     );
     setDueTime(task.dueTime || "17:00");
     setEstimatedDuration(task.estimatedDuration ? String(task.estimatedDuration) : "30");
+    setFormError("");
     setIsModalOpen(true);
   };
 
-  const handleSaveTask = (e) => {
+  const handleSaveTask = async (e) => {
     e.preventDefault();
     if (!title.trim()) return;
+    setFormError("");
 
     const payload = {
       title: title.trim(),
@@ -92,12 +97,16 @@ export function TaskList({ showHeader = true, maxItems = null }) {
       estimatedDuration: Number(estimatedDuration) || 30,
     };
 
-    if (editingTask) {
-      dispatch(editTask({ id: editingTask._id, taskData: payload }));
-    } else {
-      dispatch(addTask(payload));
+    try {
+      if (editingTask) {
+        await dispatch(editTask({ id: editingTask._id, taskData: payload })).unwrap();
+      } else {
+        await dispatch(addTask(payload)).unwrap();
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      setFormError(typeof err === "string" ? err : "Could not save task. Please try again.");
     }
-    setIsModalOpen(false);
   };
 
   const handleToggleStatus = (task) => {
@@ -194,12 +203,29 @@ export function TaskList({ showHeader = true, maxItems = null }) {
         </div>
       )}
 
+      {/* Task API error banner */}
+      {taskError && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50/80 p-3.5 text-xs text-rose-800">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+            <span>{taskError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => dispatch(clearTaskError())}
+            className="shrink-0 text-xs font-semibold text-rose-700 hover:underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Friendly error banner if AI prioritization fails */}
       {scoresError && (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50/80 p-3.5 text-xs text-rose-800 animate-in fade-in duration-200">
           <div className="flex items-center gap-2">
             <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
-            <span>Could not prioritize tasks right now. Please try again.</span>
+            <span>{typeof scoresError === "string" ? scoresError : "Could not prioritize tasks right now. Please try again."}</span>
           </div>
           <button
             type="button"
@@ -243,7 +269,13 @@ export function TaskList({ showHeader = true, maxItems = null }) {
 
       {/* Task Cards List */}
       <div className="space-y-3">
-        {displayedTasks.length === 0 ? (
+        {loading && displayedTasks.length === 0 ? (
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-20 rounded-2xl border border-slate-200/70 bg-white/70 p-4 animate-pulse" />
+            ))}
+          </div>
+        ) : displayedTasks.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-slate-200 bg-gradient-to-b from-white/80 to-slate-50/50 p-10 text-center flex flex-col items-center justify-center space-y-3">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-50 text-teal-600 border border-teal-100">
               <CheckSquare className="h-6 w-6" />
@@ -377,7 +409,9 @@ export function TaskList({ showHeader = true, maxItems = null }) {
                       {task.dueDate && (
                         <span className="inline-flex items-center gap-1 text-slate-500">
                           <Calendar className="h-3 w-3 text-slate-400" />
-                          {task.dueDate.split("T")[0]}
+                          {typeof task.dueDate === "string"
+                            ? task.dueDate.split("T")[0]
+                            : new Date(task.dueDate).toISOString().split("T")[0]}
                           {task.dueTime && ` · ${task.dueTime}`}
                         </span>
                       )}
@@ -422,6 +456,12 @@ export function TaskList({ showHeader = true, maxItems = null }) {
         title={editingTask ? "Edit Action Item" : "Create New Action Item"}
       >
         <form onSubmit={handleSaveTask} className="space-y-4">
+          {formError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">

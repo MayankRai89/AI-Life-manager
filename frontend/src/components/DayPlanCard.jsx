@@ -350,12 +350,12 @@ export function DayPlanCard({
   const [savingTask, setSavingTask] = useState({});
   const [saveSuccessMsg, setSaveSuccessMsg] = useState("");
 
-  const activePlan = propPlan || reduxAI.dayPlan || {};
+  const activePlan = propPlan || reduxAI.dayPlan || null;
   const isLoading =
     propIsLoading !== undefined ? propIsLoading : reduxAI.loadingPlan;
 
-  const planId = activePlan._id || activePlan.plan?._id || activePlan.id;
-  const initialFeedback = activePlan.feedback || activePlan.plan?.feedback;
+  const planId = activePlan?._id || activePlan?.plan?._id || activePlan?.id;
+  const initialFeedback = activePlan?.feedback || activePlan?.plan?.feedback;
 
   const [selectedRating, setSelectedRating] = useState(initialFeedback?.rating || null);
   const [reasonInput, setReasonInput] = useState(initialFeedback?.reason || "");
@@ -390,11 +390,13 @@ export function DayPlanCard({
     try {
       if (planId) {
         await dispatch(submitPlanFeedback({ planId, rating: "up", reason: "" })).unwrap();
+        setFeedbackSubmitted(true);
       }
-      setFeedbackSubmitted(true);
     } catch (err) {
       console.error("Failed to submit feedback:", err);
-      setFeedbackSubmitted(true);
+      setSelectedRating(null);
+      setSaveSuccessMsg("Could not save feedback right now. Please try again.");
+      setTimeout(() => setSaveSuccessMsg(""), 3500);
     } finally {
       setIsSubmittingFeedback(false);
     }
@@ -412,13 +414,13 @@ export function DayPlanCard({
             reason: reasonInput.trim(),
           })
         ).unwrap();
+        setFeedbackSubmitted(true);
+        setShowReasonInput(false);
       }
-      setFeedbackSubmitted(true);
-      setShowReasonInput(false);
     } catch (err) {
       console.error("Failed to submit down feedback:", err);
-      setFeedbackSubmitted(true);
-      setShowReasonInput(false);
+      setSaveSuccessMsg("Could not save feedback right now. Please try again.");
+      setTimeout(() => setSaveSuccessMsg(""), 3500);
     } finally {
       setIsSubmittingFeedback(false);
     }
@@ -557,6 +559,31 @@ export function DayPlanCard({
     );
   }
 
+  // Empty state before first mood check-in generates a plan
+  if (!activePlan || !activePlan.summary) {
+    return (
+      <div className="rounded-3xl border border-dashed border-teal-200/80 bg-gradient-to-b from-white to-teal-50/20 p-8 text-center space-y-4 shadow-sm">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-50 text-teal-600 border border-teal-100">
+          <SunMedium className="h-6 w-6" />
+        </div>
+        <div className="space-y-1">
+          <h3 className="text-base font-bold text-slate-800">
+            Your gentle day plan awaits
+          </h3>
+          <p className="text-xs text-slate-500 max-w-sm mx-auto">
+            Check in with your mood above and we'll craft a calm, energy-matched schedule tailored to today's headspace.
+          </p>
+        </div>
+        {currentMood && (
+          <Button type="button" onClick={handleRefresh} className="gap-2 text-xs">
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Generate My Day Plan</span>
+          </Button>
+        )}
+      </div>
+    );
+  }
+
   // Parse content into clean, structured human-readable sections
   const parsed = parseDayPlan(activePlan, tasks);
 
@@ -595,8 +622,18 @@ export function DayPlanCard({
                 Paced for you
               </span>
             </h2>
-            <p className="text-xs text-slate-500">
-              Thoughtfully arranged around your mental headspace & energy
+            <p className="text-xs text-slate-500 flex flex-wrap items-center gap-2">
+              <span>Thoughtfully arranged around your mental headspace &amp; energy</span>
+              {activePlan.meta?.providerUsed && (
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                  {activePlan.meta.providerUsed}
+                </span>
+              )}
+              {activePlan.meta?.cooldown && (
+                <span className="text-[10px] font-medium text-amber-700">
+                  · Cooldown active ({activePlan.meta.cooldownRemainingSeconds}s)
+                </span>
+              )}
             </p>
           </div>
         </div>
