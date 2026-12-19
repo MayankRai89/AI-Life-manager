@@ -1,7 +1,12 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import aiApi from "../../api/aiApi";
-import { MOCK_AI_PLAN, MOCK_NUDGE } from "../../mock/mockData";
 import { updateTaskScoresFromAI } from "./taskSlice";
+
+const INITIAL_CHAT_MESSAGE = {
+  sender: "ai",
+  text: "Hello! I'm your AI Life Assistant. How can I support your schedule or headspace right now?",
+  timestamp: new Date().toISOString(),
+};
 
 export const fetchAIDayPlan = createAsyncThunk(
   "ai/fetchAIDayPlan",
@@ -10,8 +15,11 @@ export const fetchAIDayPlan = createAsyncThunk(
       const data = await aiApi.getDailySuggestion(forceRefresh);
       return data.data || data;
     } catch (err) {
-      // In development or if no mood logged yet, provide a generated fallback based on current state
-      return rejectWithValue(err.response?.data?.message || err.message);
+      return rejectWithValue(
+        err.response?.data?.message ||
+          err.message ||
+          "Unable to generate daily suggestion."
+      );
     }
   }
 );
@@ -21,13 +29,19 @@ export const fetchAIPrioritizedTasks = createAsyncThunk(
   async (_, { dispatch, rejectWithValue }) => {
     try {
       const data = await aiApi.getPrioritizeTasks();
-      // If backend returns prioritized task array or text:
-      if (data.data?.tasks) {
-        dispatch(updateTaskScoresFromAI(data.data.tasks));
+      const payload = data.data || data;
+      const scoredTasks =
+        payload?.tasks || payload?.prioritization?.tasks || [];
+      if (Array.isArray(scoredTasks) && scoredTasks.length > 0) {
+        dispatch(updateTaskScoresFromAI(scoredTasks));
       }
-      return data.data || data;
+      return payload;
     } catch (err) {
-      return rejectWithValue(err.response?.data?.message || err.message);
+      return rejectWithValue(
+        err.response?.data?.message ||
+          err.message ||
+          "Unable to prioritize tasks."
+      );
     }
   }
 );
@@ -39,14 +53,20 @@ export const sendAIChatMessage = createAsyncThunk(
       const data = await aiApi.sendChat(message);
       return {
         userMessage: message,
-        aiReply: data.data?.reply || data.reply || "I'm here to support your focus and wellbeing.",
+        aiReply:
+          data.data?.reply ||
+          data.reply ||
+          "I'm here to support your focus and wellbeing.",
         meta: data.data?.meta,
       };
     } catch (err) {
-      return {
+      return rejectWithValue({
         userMessage: message,
-        aiReply: "Remember to take steady breaths. I'm here to help adjust your workload according to your energy.",
-      };
+        error:
+          err.response?.data?.message ||
+          err.message ||
+          "Unable to reach the AI assistant right now.",
+      });
     }
   }
 );
@@ -58,7 +78,9 @@ export const submitPlanFeedback = createAsyncThunk(
       const data = await aiApi.submitPlanFeedback(planId, { rating, reason });
       return data.data || data;
     } catch (err) {
-      return rejectWithValue(err.response?.data?.message || err.message);
+      return rejectWithValue(
+        err.response?.data?.message || err.message || "Failed to submit feedback"
+      );
     }
   }
 );
@@ -70,7 +92,9 @@ export const fetchAINudge = createAsyncThunk(
       const data = await aiApi.getNudge(minutesSinceLastBreak);
       return data.data || data;
     } catch (err) {
-      return rejectWithValue(err.response?.data?.message || err.message);
+      return rejectWithValue(
+        err.response?.data?.message || err.message || "Could not retrieve nudge"
+      );
     }
   }
 );
@@ -78,18 +102,11 @@ export const fetchAINudge = createAsyncThunk(
 const aiSlice = createSlice({
   name: "ai",
   initialState: {
-    dayPlan: MOCK_AI_PLAN,
+    dayPlan: null,
     taskScores: [],
-    latestNudge: MOCK_NUDGE,
+    latestNudge: null,
     isNudgeDismissed: false,
-    chatMessages: [
-      {
-        sender: "ai",
-        text: "Hello! I'm your AI Life Assistant. How can I support your schedule or headspace right now?",
-        timestamp: new Date().toISOString(),
-      },
-    ],
-    // Distinct loading states per AI action
+    chatMessages: [INITIAL_CHAT_MESSAGE],
     loadingPlan: false,
     loadingScores: false,
     loadingNudge: false,
@@ -110,6 +127,17 @@ const aiSlice = createSlice({
       state.latestNudge = action.payload;
       state.isNudgeDismissed = false;
     },
+    resetAIState: (state) => {
+      state.dayPlan = null;
+      state.taskScores = [];
+      state.latestNudge = null;
+      state.isNudgeDismissed = false;
+      state.chatMessages = [INITIAL_CHAT_MESSAGE];
+      state.error = null;
+      state.planError = null;
+      state.scoresError = null;
+      state.nudgeError = null;
+    },
     clearAIError: (state) => {
       state.error = null;
       state.planError = null;
@@ -129,38 +157,33 @@ const aiSlice = createSlice({
         state.loadingPlan = false;
         state.planError = null;
         if (action.payload) {
+          const prev = state.dayPlan || {};
           state.dayPlan = {
-            ...state.dayPlan,
+            ...prev,
             ...(typeof action.payload === "object" ? action.payload : {}),
             summary:
               action.payload.summary ||
               action.payload.suggestion ||
-              state.dayPlan.summary,
-            _id:
-              action.payload._id ||
-              action.payload.plan?._id ||
-              state.dayPlan?._id,
-            plan: action.payload.plan || state.dayPlan?.plan,
+              prev.summary ||
+              "",
+            _id: action.payload._id || action.payload.plan?._id || prev._id,
+            plan: action.payload.plan || prev.plan || null,
             feedback:
               action.payload.feedback ||
               action.payload.plan?.feedback ||
-              state.dayPlan?.feedback ||
               null,
             orderedTaskIds:
-              action.payload.orderedTaskIds || state.dayPlan.orderedTaskIds,
+              action.payload.orderedTaskIds || prev.orderedTaskIds || [],
             focusTasks:
               action.payload.focusTasks ||
               action.payload.plan?.focusTasks ||
-              state.dayPlan?.focusTasks,
+              [],
             wellnessActivities:
               action.payload.wellnessActivities ||
               action.payload.plan?.wellnessActivities ||
-              state.dayPlan?.wellnessActivities,
-            notes:
-              action.payload.notes ||
-              action.payload.plan?.notes ||
-              state.dayPlan.notes,
-            meta: action.payload.meta || state.dayPlan.meta,
+              [],
+            notes: action.payload.notes || action.payload.plan?.notes || "",
+            meta: action.payload.meta || prev.meta || null,
           };
         }
       })
@@ -213,8 +236,25 @@ const aiSlice = createSlice({
           timestamp: new Date().toISOString(),
         });
       })
-      .addCase(sendAIChatMessage.rejected, (state) => {
+      .addCase(sendAIChatMessage.rejected, (state, action) => {
         state.loadingChat = false;
+        const userMessage = action.payload?.userMessage;
+        const errMsg =
+          action.payload?.error ||
+          "Sorry, I couldn't respond right now. Please try again in a moment.";
+        if (userMessage) {
+          state.chatMessages.push({
+            sender: "user",
+            text: userMessage,
+            timestamp: new Date().toISOString(),
+          });
+        }
+        state.chatMessages.push({
+          sender: "ai",
+          text: errMsg,
+          isError: true,
+          timestamp: new Date().toISOString(),
+        });
       })
       // Nudges
       .addCase(fetchAINudge.pending, (state) => {
@@ -237,5 +277,11 @@ const aiSlice = createSlice({
   },
 });
 
-export const { dismissNudge, restoreNudge, setNudge, clearAIError } = aiSlice.actions;
+export const {
+  dismissNudge,
+  restoreNudge,
+  setNudge,
+  resetAIState,
+  clearAIError,
+} = aiSlice.actions;
 export default aiSlice.reducer;

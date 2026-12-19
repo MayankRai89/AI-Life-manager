@@ -1,15 +1,16 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import moodApi from "../../api/moodApi";
-import { MOCK_INITIAL_MOOD } from "../../mock/mockData";
 
 export const fetchTodayMood = createAsyncThunk(
   "mood/fetchTodayMood",
   async (_, { rejectWithValue }) => {
     try {
       const data = await moodApi.getLatestMood();
-      return data.data?.moodCheckIn || data.moodCheckIn || data;
+      return data.data?.moodCheckIn ?? null;
     } catch (err) {
-      return rejectWithValue(err.response?.data?.message || err.message);
+      return rejectWithValue(
+        err.response?.data?.message || err.message || "Failed to load latest mood"
+      );
     }
   }
 );
@@ -21,13 +22,9 @@ export const submitMoodCheckin = createAsyncThunk(
       const data = await moodApi.createMoodCheckIn(moodPayload);
       return data.data?.moodCheckIn || data.moodCheckIn || data;
     } catch (err) {
-      // Return optimistic fallback object
-      const fallback = {
-        _id: `mood-${Date.now()}`,
-        ...moodPayload,
-        checkInTime: new Date().toISOString(),
-      };
-      return fallback;
+      return rejectWithValue(
+        err.response?.data?.message || err.message || "Failed to save mood check-in"
+      );
     }
   }
 );
@@ -39,7 +36,9 @@ export const fetchMoodAnalytics = createAsyncThunk(
       const data = await moodApi.getMoodAnalytics(days);
       return data.data || data;
     } catch (err) {
-      return rejectWithValue(err.response?.data?.message || err.message);
+      return rejectWithValue(
+        err.response?.data?.message || err.message || "Failed to load mood analytics"
+      );
     }
   }
 );
@@ -51,7 +50,9 @@ export const fetchMoodInsights = createAsyncThunk(
       const data = await moodApi.getMoodInsights(days);
       return data.data || data;
     } catch (err) {
-      return rejectWithValue(err.response?.data?.message || err.message);
+      return rejectWithValue(
+        err.response?.data?.message || err.message || "Failed to load insights"
+      );
     }
   }
 );
@@ -59,7 +60,7 @@ export const fetchMoodInsights = createAsyncThunk(
 const moodSlice = createSlice({
   name: "mood",
   initialState: {
-    currentMood: MOCK_INITIAL_MOOD,
+    currentMood: null,
     selectedMoodPreset: "calm",
     energyLevel: 7,
     stressLevel: 3,
@@ -93,6 +94,18 @@ const moodSlice = createSlice({
     resetJustSubmitted: (state) => {
       state.justSubmitted = false;
     },
+    resetMoodState: (state) => {
+      state.currentMood = null;
+      state.analytics = null;
+      state.insights = {
+        daily: [],
+        completionByCapacity: [],
+        completionByMood: [],
+      };
+      state.error = null;
+      state.insightsError = null;
+      state.justSubmitted = false;
+    },
     clearMoodError: (state) => {
       state.error = null;
     },
@@ -105,15 +118,16 @@ const moodSlice = createSlice({
       })
       .addCase(fetchTodayMood.fulfilled, (state, action) => {
         state.loading = false;
+        state.currentMood = action.payload || null;
         if (action.payload?.mood) {
-          state.currentMood = action.payload;
           state.selectedMoodPreset = action.payload.mood;
-          state.energyLevel = action.payload.energyLevel || state.energyLevel;
-          state.stressLevel = action.payload.stressLevel || state.stressLevel;
+          state.energyLevel = action.payload.energyLevel ?? state.energyLevel;
+          state.stressLevel = action.payload.stressLevel ?? state.stressLevel;
         }
       })
-      .addCase(fetchTodayMood.rejected, (state) => {
+      .addCase(fetchTodayMood.rejected, (state, action) => {
         state.loading = false;
+        state.error = action.payload || null;
       })
       // Submit mood check-in
       .addCase(submitMoodCheckin.pending, (state) => {
@@ -123,12 +137,14 @@ const moodSlice = createSlice({
       .addCase(submitMoodCheckin.fulfilled, (state, action) => {
         state.submitting = false;
         state.currentMood = action.payload;
-        state.selectedMoodPreset = action.payload.mood;
+        if (action.payload?.mood) {
+          state.selectedMoodPreset = action.payload.mood;
+        }
         state.justSubmitted = true;
       })
       .addCase(submitMoodCheckin.rejected, (state, action) => {
         state.submitting = false;
-        state.error = action.payload;
+        state.error = action.payload || "Failed to save mood check-in";
       })
       // Analytics
       .addCase(fetchMoodAnalytics.fulfilled, (state, action) => {
@@ -149,7 +165,7 @@ const moodSlice = createSlice({
       })
       .addCase(fetchMoodInsights.rejected, (state, action) => {
         state.loadingInsights = false;
-        state.insightsError = action.payload;
+        state.insightsError = action.payload || "Failed to load insights";
       });
   },
 });
@@ -160,6 +176,7 @@ export const {
   setStressLevel,
   setMoodNote,
   resetJustSubmitted,
+  resetMoodState,
   clearMoodError,
 } = moodSlice.actions;
 

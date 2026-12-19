@@ -1,16 +1,16 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import taskApi from "../../api/taskApi";
-import { MOCK_INITIAL_TASKS } from "../../mock/mockData";
 
 export const fetchTasks = createAsyncThunk(
   "tasks/fetchTasks",
   async (params = {}, { rejectWithValue }) => {
     try {
       const data = await taskApi.getTasks(params);
-      return data.data?.tasks || data.tasks || data;
+      return data.data?.tasks || data.tasks || [];
     } catch (err) {
-      // In offline/initial dev mode, keep existing mock tasks
-      return rejectWithValue(err.response?.data?.message || err.message);
+      return rejectWithValue(
+        err.response?.data?.message || err.message || "Failed to load tasks"
+      );
     }
   }
 );
@@ -22,15 +22,9 @@ export const addTask = createAsyncThunk(
       const data = await taskApi.createTask(taskData);
       return data.data?.task || data.task || data;
     } catch (err) {
-      // Return a simulated task if backend fails
-      const fallbackTask = {
-        _id: `task-${Date.now()}`,
-        ...taskData,
-        status: taskData.status || "pending",
-        aiScore: Math.floor(Math.random() * 25) + 70,
-        createdAt: new Date().toISOString(),
-      };
-      return fallbackTask;
+      return rejectWithValue(
+        err.response?.data?.message || err.message || "Failed to create task"
+      );
     }
   }
 );
@@ -42,7 +36,9 @@ export const editTask = createAsyncThunk(
       const data = await taskApi.updateTask(id, taskData);
       return data.data?.task || data.task || { _id: id, ...taskData };
     } catch (err) {
-      return { _id: id, ...taskData };
+      return rejectWithValue(
+        err.response?.data?.message || err.message || "Failed to update task"
+      );
     }
   }
 );
@@ -54,7 +50,9 @@ export const toggleStatus = createAsyncThunk(
       const data = await taskApi.updateTaskStatus(id, nextStatus);
       return data.data?.task || { _id: id, status: nextStatus };
     } catch (err) {
-      return { _id: id, status: nextStatus };
+      return rejectWithValue(
+        err.response?.data?.message || err.message || "Failed to update task status"
+      );
     }
   }
 );
@@ -66,7 +64,9 @@ export const removeTask = createAsyncThunk(
       await taskApi.deleteTask(id);
       return id;
     } catch (err) {
-      return id;
+      return rejectWithValue(
+        err.response?.data?.message || err.message || "Failed to delete task"
+      );
     }
   }
 );
@@ -74,7 +74,7 @@ export const removeTask = createAsyncThunk(
 const taskSlice = createSlice({
   name: "tasks",
   initialState: {
-    tasks: MOCK_INITIAL_TASKS,
+    tasks: [],
     selectedTask: null,
     loading: false,
     error: null,
@@ -93,20 +93,25 @@ const taskSlice = createSlice({
       state.selectedTask = action.payload;
     },
     updateTaskScoresFromAI: (state, action) => {
-      // Handles both { scores: [{ id, score, reason }] } and array of items
       const list = Array.isArray(action.payload)
         ? action.payload
         : action.payload?.scores || action.payload?.tasks || [];
       const scoreMap = new Map();
+      const titleMap = new Map();
       list.forEach((item) => {
         const idKey = item.id || item.taskId || item._id;
         if (idKey) {
-          scoreMap.set(idKey, item);
+          scoreMap.set(String(idKey), item);
+        }
+        if (item.title) {
+          titleMap.set(item.title.toLowerCase().trim(), item);
         }
       });
       state.tasks = state.tasks.map((t) => {
-        if (scoreMap.has(t._id)) {
-          const match = scoreMap.get(t._id);
+        const match =
+          scoreMap.get(String(t._id)) ||
+          titleMap.get(t.title?.toLowerCase().trim());
+        if (match) {
           return {
             ...t,
             aiScore: match.score,
@@ -115,6 +120,12 @@ const taskSlice = createSlice({
         }
         return t;
       });
+    },
+    resetTasksState: (state) => {
+      state.tasks = [];
+      state.selectedTask = null;
+      state.loading = false;
+      state.error = null;
     },
     clearTaskError: (state) => {
       state.error = null;
@@ -129,17 +140,19 @@ const taskSlice = createSlice({
       })
       .addCase(fetchTasks.fulfilled, (state, action) => {
         state.loading = false;
-        if (Array.isArray(action.payload) && action.payload.length > 0) {
-          state.tasks = action.payload;
-        }
+        state.tasks = Array.isArray(action.payload) ? action.payload : [];
       })
       .addCase(fetchTasks.rejected, (state, action) => {
         state.loading = false;
-        // Keep initial mock tasks if API fails
+        state.error = action.payload || "Failed to load tasks";
       })
       // Add Task
       .addCase(addTask.fulfilled, (state, action) => {
         state.tasks.unshift(action.payload);
+        state.error = null;
+      })
+      .addCase(addTask.rejected, (state, action) => {
+        state.error = action.payload || "Failed to create task";
       })
       // Edit Task
       .addCase(editTask.fulfilled, (state, action) => {
@@ -147,26 +160,44 @@ const taskSlice = createSlice({
         if (index !== -1) {
           state.tasks[index] = { ...state.tasks[index], ...action.payload };
         }
+        state.error = null;
+      })
+      .addCase(editTask.rejected, (state, action) => {
+        state.error = action.payload || "Failed to update task";
       })
       // Toggle Status
       .addCase(toggleStatus.fulfilled, (state, action) => {
         const task = state.tasks.find((t) => t._id === action.payload._id);
         if (task) {
           task.status = action.payload.status;
-          if (task.status === "completed") {
-            task.completedAt = new Date().toISOString();
-          } else {
-            task.completedAt = null;
-          }
+          task.completedAt =
+            action.payload.completedAt !== undefined
+              ? action.payload.completedAt
+              : task.status === "completed"
+              ? new Date().toISOString()
+              : null;
         }
+        state.error = null;
+      })
+      .addCase(toggleStatus.rejected, (state, action) => {
+        state.error = action.payload || "Failed to update task status";
       })
       // Delete Task
       .addCase(removeTask.fulfilled, (state, action) => {
         state.tasks = state.tasks.filter((t) => t._id !== action.payload);
+        state.error = null;
+      })
+      .addCase(removeTask.rejected, (state, action) => {
+        state.error = action.payload || "Failed to delete task";
       });
   },
 });
 
-export const { setFilter, setSelectedTask, updateTaskScoresFromAI, clearTaskError } =
-  taskSlice.actions;
+export const {
+  setFilter,
+  setSelectedTask,
+  updateTaskScoresFromAI,
+  resetTasksState,
+  clearTaskError,
+} = taskSlice.actions;
 export default taskSlice.reducer;
