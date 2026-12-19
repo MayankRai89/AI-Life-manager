@@ -1,7 +1,10 @@
 import React from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { logout } from "../redux/slices/authSlice";
+import { logoutUser } from "../redux/slices/authSlice";
+import { resetTasksState } from "../redux/slices/taskSlice";
+import { resetMoodState } from "../redux/slices/moodSlice";
+import { resetAIState } from "../redux/slices/aiSlice";
 import {
   Compass,
   CheckSquare,
@@ -9,25 +12,34 @@ import {
   LogOut,
   Sparkles,
   Shield,
-  Heart,
   TrendingUp,
 } from "lucide-react";
 
 export function Navbar() {
   const location = useLocation();
+  const navigate = useNavigate();
   const dispatch = useDispatch();
   const { user, isAuthenticated } = useSelector((state) => state.auth);
-  const { currentMood } = useSelector((state) => state.mood);
 
-  const navLinks = [
-    { to: "/dashboard", label: "Dashboard", icon: Compass },
-    { to: "/tasks", label: "Tasks", icon: CheckSquare },
-    { to: "/insights", label: "Insights", icon: TrendingUp },
-    { to: "/profile", label: "Profile", icon: User },
-    ...(user?.role === "admin"
-      ? [{ to: "/admin", label: "Admin", icon: Shield }]
-      : []),
-  ];
+  const handleLogout = async () => {
+    await dispatch(logoutUser());
+    dispatch(resetTasksState());
+    dispatch(resetMoodState());
+    dispatch(resetAIState());
+    navigate("/login");
+  };
+
+  const navLinks = isAuthenticated
+    ? [
+        { to: "/dashboard", label: "Dashboard", icon: Compass },
+        { to: "/tasks", label: "Tasks", icon: CheckSquare },
+        { to: "/insights", label: "Insights", icon: TrendingUp },
+        { to: "/profile", label: "Profile", icon: User },
+        ...(user?.role === "admin"
+          ? [{ to: "/admin", label: "Admin", icon: Shield }]
+          : []),
+      ]
+    : [];
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 bg-white/80 backdrop-blur-md">
@@ -71,7 +83,7 @@ export function Navbar() {
 
         {/* User state / Auth actions */}
         <div className="flex items-center gap-3">
-          {user ? (
+          {isAuthenticated && user ? (
             <div className="flex items-center gap-2.5">
               <Link
                 to="/profile"
@@ -81,14 +93,15 @@ export function Navbar() {
                   {user.name ? user.name.charAt(0) : "U"}
                 </div>
                 <span className="hidden md:inline text-xs font-semibold text-slate-700">
-                  {user.name || "Alex"}
+                  {user.name || "Account"}
                 </span>
               </Link>
 
               <button
-                onClick={() => dispatch(logout())}
+                onClick={handleLogout}
                 className="rounded-xl p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
                 title="Log out"
+                aria-label="Log out"
               >
                 <LogOut className="h-4 w-4" />
               </button>

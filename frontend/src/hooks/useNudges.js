@@ -67,7 +67,7 @@ function isWithinWakeSleepWindow(wakeTime, sleepTime) {
  */
 export function useNudges() {
   const dispatch = useDispatch();
-  const { user } = useSelector((state) => state?.auth) || {};
+  const { user, isAuthenticated } = useSelector((state) => state?.auth) || {};
   const isCheckingRef = useRef(false);
 
   const checkAndFetchNudge = useCallback(() => {
@@ -129,7 +129,7 @@ export function useNudges() {
   }, [dispatch, user]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!isAuthenticated || !user) return;
 
     // Initial check on mount
     checkAndFetchNudge();
@@ -140,7 +140,7 @@ export function useNudges() {
     }, CHECK_INTERVAL_MS);
 
     return () => clearInterval(intervalId);
-  }, [user, checkAndFetchNudge]);
+  }, [isAuthenticated, user, checkAndFetchNudge]);
 
   return {
     triggerCheck: checkAndFetchNudge,

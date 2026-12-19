@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Routes, Route, useLocation, Link } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { Routes, Route, useLocation, Link, Navigate } from "react-router-dom";
 import Navbar from "./components/Navbar";
 import LandingPage from "./pages/LandingPage";
 import Home from "./pages/Home";
@@ -15,18 +15,89 @@ import Privacy from "./pages/Privacy";
 import AdminFeedback from "./pages/AdminFeedback";
 import ColdStartBanner from "./components/ColdStartBanner";
 import useNudges from "./hooks/useNudges";
-import { MessageSquareHeart, X, Send, Sparkles } from "lucide-react";
+import { MessageSquareHeart, X, Send, Sparkles, Loader2, Compass } from "lucide-react";
 import { useDispatch, useSelector } from "react-redux";
-import { sendAIChatMessage } from "./redux/slices/aiSlice";
+import { sendAIChatMessage, resetAIState } from "./redux/slices/aiSlice";
+import { fetchCurrentUser, logout } from "./redux/slices/authSlice";
+import { resetTasksState } from "./redux/slices/taskSlice";
+import { resetMoodState } from "./redux/slices/moodSlice";
+
+function ProtectedRoute({ children }) {
+  const { isAuthenticated, initializing } = useSelector((state) => state.auth);
+  const location = useLocation();
+
+  if (initializing) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <div className="flex items-center gap-2.5 text-sm font-medium text-slate-500">
+          <Loader2 className="h-5 w-5 animate-spin text-teal-600" />
+          <span>Restoring your session...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  }
+
+  return children;
+}
+
+function NotFound() {
+  return (
+    <div className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center px-4 text-center space-y-4">
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-50 text-teal-600 border border-teal-100">
+        <Compass className="h-7 w-7" />
+      </div>
+      <h1 className="text-2xl font-extrabold text-slate-800">Page not found</h1>
+      <p className="text-xs sm:text-sm text-slate-500">
+        The page you are looking for doesn't exist or may have moved.
+      </p>
+      <Link
+        to="/"
+        className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-teal-700 transition"
+      >
+        Back to Home
+      </Link>
+    </div>
+  );
+}
+
+const AUTH_PATHS = new Set([
+  "/login",
+  "/register",
+  "/forgot-password",
+]);
 
 export function App() {
   const dispatch = useDispatch();
   const location = useLocation();
+  const { isAuthenticated, token } = useSelector((state) => state.auth);
   const { chatMessages, loadingChat } = useSelector((state) => state.ai);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState("");
 
-  // Activate 75-minute in-app wellness nudge cycle
+  // Verify existing session token on app startup
+  useEffect(() => {
+    if (token) {
+      dispatch(fetchCurrentUser());
+    }
+  }, [dispatch, token]);
+
+  // Clear Redux state automatically when API returns 401
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      dispatch(logout());
+      dispatch(resetTasksState());
+      dispatch(resetMoodState());
+      dispatch(resetAIState());
+    };
+    window.addEventListener("app-auth-expired", handleAuthExpired);
+    return () => window.removeEventListener("app-auth-expired", handleAuthExpired);
+  }, [dispatch]);
+
+  // Activate 75-minute in-app wellness nudge cycle only when authenticated
   useNudges();
 
   const handleSendChat = (e) => {
@@ -37,6 +108,10 @@ export function App() {
   };
 
   const isLanding = location.pathname === "/";
+  const isAuthPage =
+    AUTH_PATHS.has(location.pathname) ||
+    location.pathname.startsWith("/reset-password/");
+  const showCompanion = isAuthenticated && !isLanding && !isAuthPage;
 
   return (
     <div className="flex min-h-screen w-full max-w-full overflow-x-hidden flex-col bg-slate-50 text-slate-800 antialiased selection:bg-teal-100 selection:text-teal-900">
@@ -49,22 +124,65 @@ export function App() {
       <main className="flex-1 pb-24 lg:pb-20 w-full max-w-full">
         <Routes>
           <Route path="/" element={<LandingPage />} />
-          <Route path="/dashboard" element={<Home />} />
-          <Route path="/tasks" element={<Tasks />} />
-          <Route path="/insights" element={<Insights />} />
-          <Route path="/profile" element={<Profile />} />
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute>
+                <Home />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/tasks"
+            element={
+              <ProtectedRoute>
+                <Tasks />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/insights"
+            element={
+              <ProtectedRoute>
+                <Insights />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute>
+                <Profile />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute>
+                <AdminFeedback />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/onboarding"
+            element={
+              <ProtectedRoute>
+                <Onboarding />
+              </ProtectedRoute>
+            }
+          />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password/:token" element={<ResetPassword />} />
           <Route path="/privacy" element={<Privacy />} />
-          <Route path="/admin" element={<AdminFeedback />} />
-          <Route path="/onboarding" element={<Onboarding />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
 
-      {/* Floating AI Companion Drawer (accessible across app) */}
-      {!isLanding && (
+      {/* Floating AI Companion Drawer (authenticated app views only) */}
+      {showCompanion && (
         <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40">
           {!isChatOpen ? (
             <button
@@ -114,6 +232,8 @@ export function App() {
                       className={`max-w-[85%] rounded-2xl p-3 text-xs leading-relaxed ${
                         msg.sender === "user"
                           ? "bg-teal-600 text-white rounded-br-xs"
+                          : msg.isError
+                          ? "bg-rose-50 text-rose-700 rounded-bl-xs border border-rose-200"
                           : "bg-slate-100 text-slate-800 rounded-bl-xs border border-slate-200/60"
                       }`}
                     >
