@@ -18,14 +18,32 @@ export const createMoodCheckIn = async (userId, moodData) => {
     ? new Date(moodData.checkInTime)
     : new Date();
 
+  const allowedFields = [
+    "mood",
+    "moodScore",
+    "energyLevel",
+    "stressLevel",
+    "emotions",
+    "triggers",
+    "note",
+    "capacityLevel",
+    "timeZone",
+  ];
+  const sanitizedData = {};
+  for (const field of allowedFields) {
+    if (moodData[field] !== undefined) {
+      sanitizedData[field] = moodData[field];
+    }
+  }
+
   const checkIn = await MoodCheckIn.create({
+    ...sanitizedData,
     userId,
-    ...moodData,
-    energyLevel: moodData.energyLevel !== undefined ? moodData.energyLevel : 5,
-    stressLevel: moodData.stressLevel !== undefined ? moodData.stressLevel : 5,
-    capacityLevel: moodData.capacityLevel || "normal",
+    energyLevel: sanitizedData.energyLevel !== undefined ? sanitizedData.energyLevel : 5,
+    stressLevel: sanitizedData.stressLevel !== undefined ? sanitizedData.stressLevel : 5,
+    capacityLevel: sanitizedData.capacityLevel || "normal",
     checkInTime: checkInDate,
-    timeZone: moodData.timeZone || "UTC",
+    timeZone: sanitizedData.timeZone || "UTC",
   });
 
   // Fire-and-forget: extract derived context from free-text note.
@@ -129,9 +147,27 @@ export const getMoodCheckInById = async (userId, checkInId) => {
  * Update a mood check-in by ID
  */
 export const updateMoodCheckIn = async (userId, checkInId, updateData) => {
+  const allowedFields = [
+    "mood",
+    "moodScore",
+    "energyLevel",
+    "stressLevel",
+    "emotions",
+    "triggers",
+    "note",
+    "capacityLevel",
+    "timeZone",
+  ];
+  const sanitizedUpdates = {};
+  for (const field of allowedFields) {
+    if (updateData[field] !== undefined) {
+      sanitizedUpdates[field] = updateData[field];
+    }
+  }
+
   const checkIn = await MoodCheckIn.findOneAndUpdate(
     { _id: checkInId, userId },
-    updateData,
+    { $set: sanitizedUpdates },
     { returnDocument: "after", runValidators: true }
   );
 

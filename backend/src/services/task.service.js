@@ -5,8 +5,31 @@ import { AppError } from "../middleware/errorHandler.middleware.js";
  * Create a new task
  */
 export const createTask = async (userId, taskData) => {
+  const allowedFields = [
+    "title",
+    "description",
+    "category",
+    "priority",
+    "status",
+    "dueDate",
+    "dueTime",
+    "estimatedDuration",
+    "actualDuration",
+    "subtasks",
+    "recurrence",
+    "reminders",
+    "tags",
+    "aiMetadata",
+  ];
+  const sanitizedData = {};
+  for (const field of allowedFields) {
+    if (taskData[field] !== undefined) {
+      sanitizedData[field] = taskData[field];
+    }
+  }
+
   return await Task.create({
-    ...taskData,
+    ...sanitizedData,
     userId,
   });
 };
@@ -99,15 +122,36 @@ export const getTaskById = async (userId, taskId) => {
  * Update a task by ID
  */
 export const updateTask = async (userId, taskId, updateData) => {
-  const task = await Task.findOneAndUpdate(
-    { _id: taskId, userId },
-    updateData,
-    { returnDocument: "after", runValidators: true }
-  );
+  const allowedFields = [
+    "title",
+    "description",
+    "category",
+    "priority",
+    "status",
+    "dueDate",
+    "dueTime",
+    "estimatedDuration",
+    "actualDuration",
+    "subtasks",
+    "recurrence",
+    "reminders",
+    "tags",
+    "aiMetadata",
+  ];
+  const sanitizedUpdates = {};
+  for (const field of allowedFields) {
+    if (updateData[field] !== undefined) {
+      sanitizedUpdates[field] = updateData[field];
+    }
+  }
 
+  const task = await Task.findOne({ _id: taskId, userId });
   if (!task) {
     throw new AppError("Task not found", 404);
   }
+
+  Object.assign(task, sanitizedUpdates);
+  await task.save();
   return task;
 };
 

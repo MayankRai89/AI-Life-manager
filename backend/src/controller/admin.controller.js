@@ -7,6 +7,15 @@ import asyncHandler from "../utils/asyncHandler.js";
  * Derives an anonymized 8-character ID from userId and JWT_SECRET using HMAC-SHA256.
  * Guarantees zero leakage of raw userId or user identity.
  */
+const getPlanAnonKey = (planId) => {
+  const secret = process.env.JWT_SECRET || "fallback_secret";
+  return crypto
+    .createHmac("sha256", secret)
+    .update(`plan:${String(planId || "")}`)
+    .digest("hex")
+    .slice(0, 12);
+};
+
 const getAnonId = (userId) => {
   const secret = process.env.JWT_SECRET || "fallback_secret";
   return crypto
@@ -135,7 +144,7 @@ export const getFeedback = asyncHandler(async (req, res) => {
           { $limit: limit },
           {
             $project: {
-              _id: 0,
+              _id: 1, // Retained temporarily to compute anonymized row id in JS, stripped before response
               userId: 1, // Retained temporarily to compute anonId in JS, stripped before response
               rating: "$effectiveRating",
               reason: "$effectiveReason",
@@ -157,8 +166,9 @@ export const getFeedback = asyncHandler(async (req, res) => {
   const total = result?.metadata[0]?.total || 0;
   const rawData = result?.data || [];
 
-  // Strictly sanitize output and map to anonymized ID
+  // Strictly sanitize output and map to anonymized IDs
   const items = rawData.map((doc) => ({
+    id: getPlanAnonKey(doc._id),
     anonId: getAnonId(doc.userId),
     rating: doc.rating,
     reason: doc.reason || "",
