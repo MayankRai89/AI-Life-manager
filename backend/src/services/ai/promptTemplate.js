@@ -189,7 +189,7 @@ ${pendingTasks || "  No pending tasks"}
 Respond ONLY with a valid JSON object (no markdown fences, no raw headers, no extra commentary):
 {
   "summary": "Warm, conversational 1-2 sentence message from a thoughtful friend acknowledging ${name}'s mood and pacing the day. Avoid robotic jargon.",
-  "orderedTaskIds": [], // String array of matching task IDs from Pending Tasks (or empty array [] if no pending tasks)
+  "orderedTaskIds": [],
   "focusTasks": [
     {
       "title": "Concise task title",
@@ -216,7 +216,7 @@ Respond ONLY with a valid JSON object (no markdown fences, no raw headers, no ex
  * @param    {Object} analytics - { summary, moodDistribution, topTriggers }
  * @returns  {string}
  */
-export const moodAnalysisPrompt = ({ user, analytics }) => {
+export const moodAnalysisPrompt = ({ user, analytics, days = 30 }) => {
   const { name } = user;
   const { summary, moodDistribution, topTriggers } = analytics;
 
@@ -233,7 +233,7 @@ export const moodAnalysisPrompt = ({ user, analytics }) => {
 
 ---
 
-## Mood Analytics Report for ${name} (Last ${summary.days || 30} Days)
+## Mood Analytics Report for ${name} (Last ${days} Days)
 
 ### Summary Statistics
 - Average Mood Score: ${summary.avgMood}/10
@@ -283,7 +283,7 @@ export const taskPrioritizationPrompt = ({ user, moodCheckIn, tasks }) => {
     .slice(0, 10)
     .map(
       (t, i) =>
-        `  ${i + 1}. "${t.title}" — ${t.priority} priority | ${t.category}${
+        `  ${i + 1}. [ID: ${t._id}] "${t.title}" — ${t.priority} priority | ${t.category}${
           t.dueDate
             ? ` | due ${new Date(t.dueDate).toLocaleDateString()}`
             : ""
@@ -301,6 +301,7 @@ export const taskPrioritizationPrompt = ({ user, moodCheckIn, tasks }) => {
 - Mood: **${mood}**
 - Energy: ${energyLevel}/10
 - Stress: ${stressLevel}/10
+- Capacity: ${moodCheckIn.capacityLevel || "normal"}
 
 ### Task List
 ${taskList || "  No tasks available"}
@@ -308,35 +309,62 @@ ${taskList || "  No tasks available"}
 ---
 
 ## Instructions
-Given the user's mental state, provide:
-
-**Ranked Task List**
-Re-order the tasks from most to least recommended for today.
-For each:
-- State WHY it fits or doesn't fit their current energy/mood
-- Suggest an ideal time block (e.g., 9–10 AM for deep work)
-- Flag tasks that should be postponed with a short reason
-
-Format as a numbered ranked list. Be decisive and practical. Under 400 words.`;
+Rank the tasks from most to least recommended for today given ${name}'s current mental state.
+Score each task between 0.1 and 1.0 (higher = better fit and priority right now).
+Respond ONLY with a valid JSON object (no markdown fences, no extra text):
+{
+  "summary": "Brief 1-sentence pacing rationale tailored to ${name}'s current state.",
+  "tasks": [
+    {
+      "id": "exact task ID from Task List",
+      "title": "exact task title",
+      "score": 0.92,
+      "timeSlot": "09:30 - 10:15",
+      "reason": "Short reason why this fits or should wait.",
+      "postpone": false
+    }
+  ]
+}`;
 };
 
 /**
  * @template QuickChat
  * @desc     Free-form chat prompt with life manager context
- * @param    {Object} user    - { name }
- * @param    {string} message - user's free text message
+ * @param    {Object} user         - { name, schedule, consent, medicalReport }
+ * @param    {string} message      - user's free text message
+ * @param    {Object} [moodCheckIn]- latest mood check-in
+ * @param    {Array}  [tasks]      - user's active tasks
  * @returns  {string}
  */
-export const quickChatPrompt = ({ user, message }) => {
-  const { name } = user;
+export const quickChatPrompt = ({ user, message, moodCheckIn = null, tasks = [] }) => {
+  const { name } = user || {};
+
+  const moodContext = moodCheckIn
+    ? `\n### User's Current State\n- Mood: ${moodCheckIn.mood} (${moodCheckIn.moodScore}/10)\n- Energy: ${moodCheckIn.energyLevel}/10 | Stress: ${moodCheckIn.stressLevel}/10 | Capacity: ${moodCheckIn.capacityLevel || "normal"}\n`
+    : "";
+
+  const activeTasks = Array.isArray(tasks)
+    ? tasks
+        .filter((t) => t.status === "pending" || t.status === "in_progress")
+        .slice(0, 6)
+        .map((t) => `- "${t.title}" [${t.priority}${t.dueDate ? `, due ${new Date(t.dueDate).toLocaleDateString()}` : ""}]`)
+        .join("\n")
+    : "";
+
+  const taskContext = activeTasks ? `\n### Pending Tasks\n${activeTasks}\n` : "";
+
+  const healthFlags = buildHealthFlags(user);
+  const healthContext = healthFlags.length
+    ? `\n### Wellness Flags (non-identifying)\n${healthFlags.map((f) => `- ${f}`).join("\n")}\n`
+    : "";
 
   return `${SYSTEM_PERSONA}
 
-The user's name is ${name}. They are asking for help with their life management.
-
+The user's name is ${name || "Friend"}. They are asking for help with their life management.
+${moodContext}${taskContext}${healthContext}
 User's message: "${message}"
 
-Respond helpfully, concisely, and in a warm, coaching tone. If the message relates to tasks, mood, wellness, or productivity — give specific actionable advice. Keep response under 300 words.`;
+Respond helpfully, concisely, and in a warm, coaching tone. If the message relates to tasks, mood, wellness, or productivity — give specific actionable advice grounded in their current context. Keep response under 300 words.`;
 };
 
 /**

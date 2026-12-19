@@ -2,6 +2,9 @@ import { describe, it, expect } from "vitest";
 import request from "supertest";
 import app from "../src/app.js";
 import User from "../src/model/user.model.js";
+import Task from "../src/model/task.model.js";
+import MoodCheckIn from "../src/model/moodCheckIns.model.js";
+import DayPlan from "../src/model/dayPlan.model.js";
 
 describe("Auth Endpoints", () => {
   it("register with a valid payload returns 201 and sets an httpOnly cookie", async () => {
@@ -105,5 +108,71 @@ describe("Auth Endpoints", () => {
 
     expect(res.status).toBe(401);
     expect(res.body.status).toBe("error");
+  });
+
+  it("DELETE /api/auth/me cascade deletes user tasks, mood check-ins, and day plans", async () => {
+    const regRes = await request(app)
+      .post("/api/auth/register")
+      .send({
+        username: "cascadeuser",
+        name: "Cascade User",
+        email: "cascade@example.com",
+        password: "ValidPassword123!",
+      });
+    const cookies = regRes.headers["set-cookie"];
+    const tokenCookie = cookies.find((c) => c.startsWith("token="));
+    const userId = regRes.body.data.user._id;
+
+    await Task.create({ userId, title: "Owned task" });
+    const mood = await MoodCheckIn.create({
+      userId,
+      mood: "calm",
+      moodScore: 7,
+    });
+    await DayPlan.create({
+      userId,
+      moodCheckInId: mood._id,
+      date: "2026-12-19",
+      summary: "Test plan",
+    });
+
+    const delRes = await request(app)
+      .delete("/api/auth/me")
+      .set("Cookie", tokenCookie)
+      .send({ password: "ValidPassword123!" });
+
+    expect(delRes.status).toBe(200);
+    expect(await User.findById(userId)).toBeNull();
+    expect(await Task.countDocuments({ userId })).toBe(0);
+    expect(await MoodCheckIn.countDocuments({ userId })).toBe(0);
+    expect(await DayPlan.countDocuments({ userId })).toBe(0);
+  });
+
+  it("registers and logs in with dotted Gmail address consistently", async () => {
+    const regRes = await request(app)
+      .post("/api/auth/register")
+      .send({
+        username: "dottedgmail",
+        name: "Dotted Gmail",
+        email: "first.last@gmail.com",
+        password: "ValidPassword123!",
+      });
+    expect(regRes.status).toBe(201);
+    expect(regRes.body.data.user.email).toBe("first.last@gmail.com");
+
+    const loginRes = await request(app)
+      .post("/api/auth/login")
+      .send({
+        email: "first.last@gmail.com",
+        password: "ValidPassword123!",
+      });
+    expect(loginRes.status).toBe(200);
+  });
+
+  it("GET /api/health reports database connected status", async () => {
+    const res = await request(app).get("/api/health");
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe("healthy");
+    expect(res.body.database).toBe("connected");
   });
 });

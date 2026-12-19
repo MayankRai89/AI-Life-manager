@@ -498,11 +498,24 @@ export const generateDailySuggestion = async ({ user, moodCheckIn, tasks }) => {
 };
 
 /**
+ * Validates the parsed JSON shape for task prioritization
+ */
+export const validateTaskPrioritizationShape = (data) => {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return false;
+  }
+  if (!Array.isArray(data.tasks) || data.tasks.length === 0) {
+    return false;
+  }
+  return true;
+};
+
+/**
  * Analyze mood patterns and return wellness insights
  */
-export const analyzeMoodPatterns = async ({ user, analytics }) => {
+export const analyzeMoodPatterns = async ({ user, analytics, days = 30 }) => {
   const { temperature, maxTokens } = getTemperatureConfig("mood_analysis");
-  const prompt = moodAnalysisPrompt({ user, analytics });
+  const prompt = moodAnalysisPrompt({ user, analytics, days });
   return runAIOrchestrator(prompt, temperature, maxTokens);
 };
 
@@ -515,15 +528,27 @@ export const prioritizeTasks = async ({ user, moodCheckIn, tasks }) => {
     moodCheckIn
   );
   const prompt = taskPrioritizationPrompt({ user, moodCheckIn, tasks });
-  return runAIOrchestrator(prompt, temperature, maxTokens);
+  try {
+    return await runAIOrchestrator(
+      prompt,
+      temperature,
+      maxTokens,
+      validateTaskPrioritizationShape
+    );
+  } catch (err) {
+    logger.warn(
+      `[AI] Structured task prioritization failed, falling back to unstructured: ${err.message}`
+    );
+    return runAIOrchestrator(prompt, temperature, maxTokens);
+  }
 };
 
 /**
  * Free-form chat with the AI Life Manager
  */
-export const quickChat = async ({ user, message }) => {
+export const quickChat = async ({ user, message, moodCheckIn = null, tasks = [] }) => {
   const { temperature, maxTokens } = getTemperatureConfig("quick_chat");
-  const prompt = quickChatPrompt({ user, message });
+  const prompt = quickChatPrompt({ user, message, moodCheckIn, tasks });
   return runAIOrchestrator(prompt, temperature, maxTokens);
 };
 
@@ -656,6 +681,7 @@ export default {
   getProviderOrder,
   validateDayPlanShape,
   validateNudgeShape,
+  validateTaskPrioritizationShape,
   extractAndParseJSON,
   executeFallback,
   executeFanout,

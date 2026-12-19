@@ -27,6 +27,7 @@ COPY --chown=node:node --from=dependencies /usr/src/app/node_modules ./node_modu
 COPY --chown=node:node package*.json ./
 COPY --chown=node:node server.js ./
 COPY --chown=node:node src/ ./src/
+COPY --chown=node:node scripts/ ./scripts/
 
 EXPOSE 3000
 

@@ -186,10 +186,6 @@ export const getDailySuggestion = asyncHandler(async (req, res) => {
       if (matchedId) {
         return matchedId.toString();
       }
-      // If it's a valid ObjectId in general
-      if (mongoose.Types.ObjectId.isValid(strItem)) {
-        return strItem;
-      }
       return null;
     })
     .filter(Boolean);
@@ -269,7 +265,7 @@ export const getMoodAnalysis = asyncHandler(async (req, res) => {
     );
   }
 
-  const result = await aiService.analyzeMoodPatterns({ user, analytics });
+  const result = await aiService.analyzeMoodPatterns({ user, analytics, days });
 
   res.status(200).json({
     status: "success",
@@ -319,10 +315,26 @@ export const getPrioritizedTasks = asyncHandler(async (req, res) => {
     tasks,
   });
 
+  const structuredTasks = Array.isArray(result.data?.tasks)
+    ? result.data.tasks.map((item) => ({
+        id: item.id || item.taskId || item._id,
+        title: item.title || "",
+        score:
+          typeof item.score === "number"
+            ? Math.max(0.05, Math.min(1, item.score > 1 ? item.score / 100 : item.score))
+            : 0.5,
+        timeSlot: item.timeSlot || "",
+        reason: item.reason || "",
+        postpone: Boolean(item.postpone),
+      }))
+    : [];
+
   res.status(200).json({
     status: "success",
     data: {
       prioritization: result.data || result.text,
+      summary: result.data?.summary || "",
+      tasks: structuredTasks,
       meta: {
         provider: result.providerUsed || result.provider,
         providerUsed: result.providerUsed || result.provider,
@@ -348,9 +360,22 @@ export const chat = asyncHandler(async (req, res) => {
     throw new AppError("Please provide a message to chat with the AI.", 400);
   }
 
+  // Enrich chat with latest mood & pending tasks (non-blocking)
+  const [latestMood, tasksResult] = await Promise.all([
+    moodService.getLatestMoodCheckIn(req.user._id).catch(() => null),
+    taskService
+      .getTasks(req.user._id, {
+        status: ["pending", "in_progress"],
+        limit: 8,
+      })
+      .catch(() => ({ tasks: [] })),
+  ]);
+
   const result = await aiService.quickChat({
     user: req.user,
     message: message.trim(),
+    moodCheckIn: latestMood,
+    tasks: tasksResult?.tasks || [],
   });
 
   res.status(200).json({
