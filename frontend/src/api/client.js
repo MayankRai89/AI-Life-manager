@@ -1,8 +1,17 @@
 import axios from "axios";
 
-const BASE_URL =
-  import.meta.env.VITE_API_URL ||
-  (import.meta.env.PROD ? "/api" : "http://localhost:3000/api");
+const normalizeApiBaseUrl = (rawUrl) => {
+  if (!rawUrl || !rawUrl.trim()) {
+    return "/api";
+  }
+  const trimmed = rawUrl.trim().replace(/\/+$/, "");
+  if (trimmed === "/api" || trimmed.endsWith("/api")) {
+    return trimmed;
+  }
+  return `${trimmed}/api`;
+};
+
+const BASE_URL = normalizeApiBaseUrl(import.meta.env.VITE_API_URL);
 
 const apiClient = axios.create({
   baseURL: BASE_URL,
@@ -71,9 +80,17 @@ apiClient.interceptors.response.use(
   (error) => {
     clearSlowTimer(error.config);
     if (error.response?.status === 401) {
-      // Clear token if expired/unauthorized
-      localStorage.removeItem("ai_life_token");
-      localStorage.removeItem("ai_life_user");
+      const requestUrl = error.config?.url || "";
+      const isAuthEndpoint =
+        requestUrl.includes("/auth/login") ||
+        requestUrl.includes("/auth/register");
+      if (!isAuthEndpoint) {
+        localStorage.removeItem("ai_life_token");
+        localStorage.removeItem("ai_life_user");
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("app-auth-expired"));
+        }
+      }
     }
     return Promise.reject(error);
   }
