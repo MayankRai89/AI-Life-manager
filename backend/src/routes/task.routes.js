@@ -11,8 +11,10 @@ import {
 import { protect } from "../middleware/auth.middleware.js";
 import {
   validate,
+  mongoIdParamRule,
   createTaskValidationRules,
   updateTaskValidationRules,
+  updateTaskStatusValidationRules,
 } from "../middleware/validate.middleware.js";
 
 const router = express.Router();
@@ -28,10 +30,10 @@ router.get("/stats", getTaskStats);
 
 router
   .route("/:id")
-  .get(getTaskById)
-  .put(validate(updateTaskValidationRules), updateTask)
-  .delete(deleteTask);
+  .get(validate(mongoIdParamRule), getTaskById)
+  .put(validate(mongoIdParamRule), validate(updateTaskValidationRules), updateTask)
+  .delete(validate(mongoIdParamRule), deleteTask);
 
-router.patch("/:id/status", updateTaskStatus);
+router.patch("/:id/status", validate(updateTaskStatusValidationRules), updateTaskStatus);
 
 export default router;

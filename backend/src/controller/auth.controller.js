@@ -483,9 +483,9 @@ export const deleteMe = async (req, res) => {
 
     // Delete user and all of their tasks, mood check-ins and day plans
     await Promise.all([
-      Task.deleteMany({ user: userId }),
-      MoodCheckIn.deleteMany({ user: userId }),
-      DayPlan.deleteMany({ user: userId }),
+      Task.deleteMany({ userId }),
+      MoodCheckIn.deleteMany({ userId }),
+      DayPlan.deleteMany({ userId }),
       User.findByIdAndDelete(userId),
     ]);
 

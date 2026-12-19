@@ -1,9 +1,20 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 
-const JWT_SECRET = process.env.JWT_SECRET || "ai_life_manager_secret_key_2026";
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "24h";
 const SALT_ROUNDS = 10;
+
+const getJwtSecret = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("JWT_SECRET environment variable must be set in production");
+    }
+    return "ai_life_manager_dev_secret_key_change_me";
+  }
+  return secret;
+};
+
+const getJwtExpiresIn = () => process.env.JWT_EXPIRES_IN || "24h";
 
 /**
  * Hash a plain text password using bcrypt
@@ -37,7 +48,7 @@ export const comparePassword = async (candidatePassword, hashedPassword) => {
  * @param {string} [expiresIn] - Optional custom expiration (e.g. "7d", "24h")
  * @returns {string} - Signed JWT token
  */
-export const generateToken = (payload, expiresIn = JWT_EXPIRES_IN) => {
+export const generateToken = (payload, expiresIn) => {
   let tokenPayload;
 
   // Handle Mongoose ObjectId or string / primitive IDs
@@ -61,8 +72,8 @@ export const generateToken = (payload, expiresIn = JWT_EXPIRES_IN) => {
     tokenPayload = { id: String(payload) };
   }
 
-  return jwt.sign(tokenPayload, JWT_SECRET, {
-    expiresIn: expiresIn || "7d",
+  return jwt.sign(tokenPayload, getJwtSecret(), {
+    expiresIn: expiresIn || getJwtExpiresIn(),
   });
 };
 
@@ -76,7 +87,7 @@ export const verifyToken = (token) => {
   if (!token) {
     throw new Error("No token provided");
   }
-  return jwt.verify(token, JWT_SECRET);
+  return jwt.verify(token, getJwtSecret());
 };
 
 export default {

@@ -71,6 +71,8 @@ const dayPlanSchema = new mongoose.Schema(
       moodScore: Number,
       energyLevel: Number,
       stressLevel: Number,
+      capacityLevel: String,
+      derivedContext: String,
       checkInTime: Date,
       time: String,
     },

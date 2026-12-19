@@ -1,4 +1,29 @@
-import { body, validationResult } from "express-validator";
+import { body, param, validationResult } from "express-validator";
+
+const VALID_MOODS = [
+  "happy",
+  "excited",
+  "grateful",
+  "calm",
+  "neutral",
+  "tired",
+  "anxious",
+  "stressed",
+  "sad",
+  "angry",
+  "overwhelmed",
+  "motivated",
+  "content",
+];
+
+const VALID_CAPACITY_LEVELS = ["high", "normal", "light"];
+const VALID_TASK_STATUSES = [
+  "pending",
+  "in_progress",
+  "completed",
+  "archived",
+  "cancelled",
+];
 
 export const handleValidationErrors = (req, res, next) => {
   const errors = validationResult(req);
@@ -23,8 +48,7 @@ export const handleValidationErrors = (req, res, next) => {
 export const validate = (validations) => {
   return async (req, res, next) => {
     for (const validation of validations) {
-      const result = await validation.run(req);
-      if (result.errors.length) break;
+      await validation.run(req);
     }
     return handleValidationErrors(req, res, next);
   };
@@ -55,7 +79,7 @@ export const registerValidationRules = [
     .withMessage("Email is required")
     .isEmail()
     .withMessage("Please provide a valid email address")
-    .normalizeEmail(),
+    .normalizeEmail({ gmail_remove_dots: false }),
 
   body("password")
     .notEmpty()
@@ -206,6 +230,83 @@ export const updateTaskValidationRules = [
     .withMessage("Due date must be a valid ISO8601 date"),
 ];
 
+export const mongoIdParamRule = [
+  param("id").isMongoId().withMessage("Invalid resource ID"),
+];
+
+export const updateTaskStatusValidationRules = [
+  param("id").isMongoId().withMessage("Invalid task ID"),
+  body("status")
+    .trim()
+    .notEmpty()
+    .withMessage("Status is required")
+    .isIn(VALID_TASK_STATUSES)
+    .withMessage("Invalid task status"),
+];
+
+export const createMoodValidationRules = [
+  body("mood")
+    .trim()
+    .notEmpty()
+    .withMessage("Mood is required")
+    .toLowerCase()
+    .isIn(VALID_MOODS)
+    .withMessage("Invalid mood value"),
+  body("moodScore")
+    .notEmpty()
+    .withMessage("Mood score is required")
+    .isInt({ min: 1, max: 10 })
+    .withMessage("Mood score must be between 1 and 10"),
+  body("energyLevel")
+    .optional()
+    .isInt({ min: 1, max: 10 })
+    .withMessage("Energy level must be between 1 and 10"),
+  body("stressLevel")
+    .optional()
+    .isInt({ min: 1, max: 10 })
+    .withMessage("Stress level must be between 1 and 10"),
+  body("capacityLevel")
+    .optional()
+    .isIn(VALID_CAPACITY_LEVELS)
+    .withMessage("Capacity level must be 'high', 'normal', or 'light'"),
+  body("note")
+    .optional()
+    .isString()
+    .isLength({ max: 1000 })
+    .withMessage("Note cannot exceed 1000 characters"),
+];
+
+export const updateMoodValidationRules = [
+  param("id").isMongoId().withMessage("Invalid mood check-in ID"),
+  body("mood")
+    .optional()
+    .trim()
+    .toLowerCase()
+    .isIn(VALID_MOODS)
+    .withMessage("Invalid mood value"),
+  body("moodScore")
+    .optional()
+    .isInt({ min: 1, max: 10 })
+    .withMessage("Mood score must be between 1 and 10"),
+  body("energyLevel")
+    .optional()
+    .isInt({ min: 1, max: 10 })
+    .withMessage("Energy level must be between 1 and 10"),
+  body("stressLevel")
+    .optional()
+    .isInt({ min: 1, max: 10 })
+    .withMessage("Stress level must be between 1 and 10"),
+  body("capacityLevel")
+    .optional()
+    .isIn(VALID_CAPACITY_LEVELS)
+    .withMessage("Capacity level must be 'high', 'normal', or 'light'"),
+  body("note")
+    .optional()
+    .isString()
+    .isLength({ max: 1000 })
+    .withMessage("Note cannot exceed 1000 characters"),
+];
+
 export const forgotPasswordValidationRules = [
   body("email")
     .trim()
@@ -213,7 +314,7 @@ export const forgotPasswordValidationRules = [
     .withMessage("Email is required")
     .isEmail()
     .withMessage("Please provide a valid email address")
-    .normalizeEmail(),
+    .normalizeEmail({ gmail_remove_dots: false }),
 ];
 
 export const resetPasswordValidationRules = [
@@ -233,10 +334,14 @@ export const deleteAccountValidationRules = [
 export default {
   handleValidationErrors,
   validate,
+  mongoIdParamRule,
   registerValidationRules,
   loginValidationRules,
   createTaskValidationRules,
   updateTaskValidationRules,
+  updateTaskStatusValidationRules,
+  createMoodValidationRules,
+  updateMoodValidationRules,
   forgotPasswordValidationRules,
   resetPasswordValidationRules,
   deleteAccountValidationRules,
