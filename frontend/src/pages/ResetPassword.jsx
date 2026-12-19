@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, useParams, useNavigate } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import authApi from "../api/authApi";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
@@ -8,7 +8,6 @@ import { Lock, CheckCircle2, AlertCircle, ArrowLeft } from "lucide-react";
 
 export function ResetPassword() {
   const { token } = useParams();
-  const navigate = useNavigate();
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");

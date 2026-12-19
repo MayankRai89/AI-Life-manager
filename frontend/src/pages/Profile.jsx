@@ -1,7 +1,10 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { saveUserProfile, updateUserProfile, logout } from "../redux/slices/authSlice";
+import { saveUserProfile, logoutUser } from "../redux/slices/authSlice";
+import { resetTasksState } from "../redux/slices/taskSlice";
+import { resetMoodState } from "../redux/slices/moodSlice";
+import { resetAIState } from "../redux/slices/aiSlice";
 import authApi from "../api/authApi";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
@@ -29,8 +32,8 @@ export function Profile() {
 
   // General Info
   const [name, setName] = useState(user?.name || "");
-  const [email, setEmail] = useState(user?.email || "");
-  const [username] = useState(user?.username || "");
+  const email = user?.email || "";
+  const username = user?.username || "";
   const [phoneNumber, setPhoneNumber] = useState(user?.phoneNumber || "");
   const [age, setAge] = useState(user?.age ?? "");
   const [gender, setGender] = useState(user?.gender || "prefer_not_to_say");
@@ -97,6 +100,25 @@ export function Profile() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
+  // Sync local form state when user profile loads/refreshes from API
+  useEffect(() => {
+    if (!user) return;
+    setName(user.name || "");
+    setPhoneNumber(user.phoneNumber || "");
+    setAge(user.age ?? "");
+    setGender(user.gender || "prefer_not_to_say");
+    setTimezone(user.timezone || "UTC");
+    setWakeTime(user.schedule?.wakeTime || "07:00");
+    setSleepTime(user.schedule?.sleepTime || "23:00");
+    setWorkStart(user.schedule?.workingHours?.start || "09:00");
+    setWorkEnd(user.schedule?.workingHours?.end || "18:00");
+    setConditions(user.medicalReport?.conditions || []);
+    setAllergies(user.medicalReport?.allergies || []);
+    setMedications(user.medicalReport?.medications || []);
+    setNotes(user.medicalReport?.notes || "");
+    setAiPersonalizationConsent(Boolean(user.consent?.aiPersonalization));
+  }, [user]);
+
   const handleDeleteAccount = async (e) => {
     e.preventDefault();
     if (deleteConfirmWord !== "DELETE" || !deletePassword || isDeleting) return;
@@ -106,7 +128,10 @@ export function Profile() {
 
     try {
       await authApi.deleteAccount(deletePassword);
-      dispatch(logout());
+      await dispatch(logoutUser());
+      dispatch(resetTasksState());
+      dispatch(resetMoodState());
+      dispatch(resetAIState());
       navigate("/login");
     } catch (err) {
       setDeleteError(
@@ -162,8 +187,6 @@ export function Profile() {
     };
 
     try {
-      // Optimistic update
-      dispatch(updateUserProfile(payload));
       // Database persistence
       await dispatch(saveUserProfile(payload)).unwrap();
       setSavedSuccess(true);

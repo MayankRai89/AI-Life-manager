@@ -83,7 +83,7 @@ export function Privacy() {
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-            To generate daily plans, task priorities, and wellness nudges, our backend calls LLM providers (such as Google Gemini, Groq, or OpenRouter). We send strictly contextual planning parameters:
+            To generate daily plans, task priorities, and wellness nudges, our backend calls LLM providers (Google Gemini, Mistral AI, or Cohere). We send strictly contextual planning parameters:
           </p>
           <ul className="list-disc list-inside text-xs sm:text-sm text-slate-600 space-y-1.5 pl-2">
             <li>Today's current mood, energy rating, and stress score.</li>

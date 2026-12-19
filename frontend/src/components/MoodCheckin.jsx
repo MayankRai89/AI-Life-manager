@@ -22,7 +22,7 @@ import {
 
 export function MoodCheckin({ onSuccess, className = "" } = {}) {
   const dispatch = useDispatch();
-  const { currentMood, selectedMoodPreset, submitting, justSubmitted } = useSelector(
+  const { currentMood, selectedMoodPreset, submitting, error: moodError } = useSelector(
     (state) => state.mood
   );
 
@@ -158,6 +158,14 @@ export function MoodCheckin({ onSuccess, className = "" } = {}) {
             <Check className="h-4 w-4" />
             <span>{feedbackMsg}</span>
           </div>
+        </div>
+      )}
+
+      {/* Error banner */}
+      {moodError && !feedbackMsg && (
+        <div className="relative z-10 mb-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 px-4 py-2 text-xs font-medium flex items-center gap-2">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-rose-500" />
+          <span>{moodError}</span>
         </div>
       )}
 

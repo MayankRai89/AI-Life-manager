@@ -1,33 +1,37 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { loginUser, clearAuthError } from "../redux/slices/authSlice";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { Card } from "../components/ui/Card";
-import { Sparkles, Lock, Mail, ArrowRight, ShieldCheck } from "lucide-react";
+import { Sparkles, AlertCircle } from "lucide-react";
 
 export function Login() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const location = useLocation();
   const { loading, error } = useSelector((state) => state.auth);
 
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!email || !password) return;
+    if (!identifier.trim() || !password) return;
 
-    const result = await dispatch(loginUser({ email, password }));
+    const result = await dispatch(
+      loginUser({ identifier: identifier.trim(), password })
+    );
     if (!result.error) {
-      navigate("/dashboard");
+      const user = result.payload?.user;
+      if (user?.onboardingCompleted === false) {
+        navigate("/onboarding", { replace: true });
+      } else {
+        const redirectTo = location.state?.from || "/dashboard";
+        navigate(redirectTo, { replace: true });
+      }
     }
-  };
-
-  const fillDemoAccount = () => {
-    setEmail("alex.rivera@example.com");
-    setPassword("password123");
   };
 
   return (
@@ -49,20 +53,22 @@ export function Login() {
         {/* Card Form */}
         <Card className="p-6 sm:p-8 space-y-5 border-slate-200 shadow-md">
           {error && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-600">
-              {error}
+            <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-600 flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{error}</span>
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <Input
-              label="Email Address"
-              type="email"
-              placeholder="you@example.com"
-              value={email}
+              label="Email or Username"
+              type="text"
+              placeholder="you@example.com or username"
+              autoComplete="username"
+              value={identifier}
               onChange={(e) => {
                 dispatch(clearAuthError());
-                setEmail(e.target.value);
+                setIdentifier(e.target.value);
               }}
               required
             />
@@ -71,6 +77,7 @@ export function Login() {
               label="Password"
               type="password"
               placeholder="••••••••"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => {
                 dispatch(clearAuthError());
@@ -96,17 +103,6 @@ export function Login() {
               Sign In
             </Button>
           </form>
-
-          {/* Quick Demo Fill button */}
-          <div className="pt-2 text-center border-t border-slate-100">
-            <button
-              type="button"
-              onClick={fillDemoAccount}
-              className="text-xs text-teal-600 hover:text-teal-700 font-medium hover:underline cursor-pointer"
-            >
-              Quick Fill Demo Credentials
-            </button>
-          </div>
         </Card>
 
         {/* Register Prompt */}

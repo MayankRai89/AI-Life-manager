@@ -45,7 +45,7 @@ function formatDateLabel(dateStr) {
 
 export function Insights() {
   const dispatch = useDispatch();
-  const { insights, loadingInsights } = useSelector((state) => state.mood);
+  const { insights, loadingInsights, insightsError } = useSelector((state) => state.mood);
   const [daysPeriod, setDaysPeriod] = useState(7);
 
   useEffect(() => {
@@ -167,6 +167,20 @@ export function Insights() {
           </button>
         </div>
       </div>
+
+      {/* Error Banner */}
+      {insightsError && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50/90 p-4 flex items-center justify-between gap-3 text-xs text-rose-800">
+          <span>{insightsError}</span>
+          <button
+            type="button"
+            onClick={() => dispatch(fetchMoodInsights(daysPeriod))}
+            className="shrink-0 rounded-xl border border-rose-300 bg-white px-3 py-1 font-semibold text-rose-700 hover:bg-rose-100 transition cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Empty State when no data is available */}
       {daily.length === 0 && !loadingInsights ? (

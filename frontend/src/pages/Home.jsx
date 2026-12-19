@@ -63,12 +63,21 @@ export function Home() {
             </span>
           </div>
 
+          <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-2 shadow-xs">
+            <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">
+              Completed
+            </span>
+            <span className="text-base font-extrabold text-emerald-700">
+              {completedCount} done
+            </span>
+          </div>
+
           <div className="rounded-2xl border border-teal-200/70 bg-teal-50/50 px-4 py-2 shadow-xs">
             <span className="text-[10px] uppercase font-bold tracking-wider text-teal-700 block">
               Today's Rhythm
             </span>
             <span className="text-base font-extrabold text-teal-800 capitalize">
-              {currentMood?.mood || "Calm"}
+              {currentMood?.mood || "Not logged"}
             </span>
           </div>
         </div>

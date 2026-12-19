@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useSelector } from "react-redux";
 import {
@@ -69,8 +69,9 @@ export default function AdminFeedback() {
   };
 
   // Fetch statistics
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     setLoadingStats(true);
+    setError(null);
     try {
       const res = await adminApi.getStats({ days });
       if (res?.data) {
@@ -82,11 +83,12 @@ export default function AdminFeedback() {
     } finally {
       setLoadingStats(false);
     }
-  };
+  }, [days]);
 
   // Fetch feedback items
-  const fetchFeedback = async () => {
+  const fetchFeedback = useCallback(async () => {
     setLoadingFeedback(true);
+    setError(null);
     try {
       const params = {
         page,
@@ -106,19 +108,19 @@ export default function AdminFeedback() {
     } finally {
       setLoadingFeedback(false);
     }
-  };
+  }, [page, filterRating, filterProvider, filterPromptVersion]);
 
   useEffect(() => {
     if (user?.role === "admin") {
       fetchStats();
     }
-  }, [user?.role, days]);
+  }, [user?.role, fetchStats]);
 
   useEffect(() => {
     if (user?.role === "admin") {
       fetchFeedback();
     }
-  }, [user?.role, page, filterRating, filterProvider, filterPromptVersion]);
+  }, [user?.role, fetchFeedback]);
 
   // Auth Guard
   if (!isAuthenticated || user?.role !== "admin") {
@@ -716,14 +718,15 @@ export default function AdminFeedback() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {feedbackData.items.map((item) => {
-                  const isExpanded = !!expandedItems[item.id];
+                {feedbackData.items.map((item, idx) => {
+                  const rowKey = item.id || `${item.anonId}-${item.date}-${idx}`;
+                  const isExpanded = !!expandedItems[rowKey];
                   const hasReason = item.reason && item.reason.trim().length > 0;
                   const isUp = item.rating === "up";
 
                   return (
                     <tr
-                      key={item.id}
+                      key={rowKey}
                       className={`transition hover:bg-slate-50/60 ${
                         !isUp ? "bg-rose-50/20" : ""
                       }`}
@@ -772,7 +775,7 @@ export default function AdminFeedback() {
                       <td className="py-3 px-4">
                         <span
                           className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold capitalize ${
-                            item.capacityLevel === "low"
+                            item.capacityLevel === "light" || item.capacityLevel === "low"
                               ? "bg-amber-100 text-amber-800"
                               : item.capacityLevel === "high"
                               ? "bg-teal-100 text-teal-800"
@@ -786,7 +789,7 @@ export default function AdminFeedback() {
                       {/* Provider */}
                       <td className="py-3 px-4">
                         <span className="text-slate-600 font-mono text-[11px]">
-                          {item.provider || "unknown"}
+                          {item.providerUsed || item.provider || "unknown"}
                         </span>
                       </td>
 
@@ -814,7 +817,7 @@ export default function AdminFeedback() {
                               {item.summary}
                             </p>
                             <button
-                              onClick={() => toggleExpand(item.id)}
+                              onClick={() => toggleExpand(rowKey)}
                               className="mt-1 flex items-center gap-1 text-[10px] font-bold text-teal-700 hover:text-teal-900 cursor-pointer"
                             >
                               {isExpanded ? (

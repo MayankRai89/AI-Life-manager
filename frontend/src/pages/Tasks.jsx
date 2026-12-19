@@ -1,10 +1,16 @@
-import React from "react";
+import React, { useEffect } from "react";
 import TaskList from "../components/TaskList";
-import { useSelector } from "react-redux";
-import { CheckSquare, ListFilter, Sparkles, CheckCircle2, Clock } from "lucide-react";
+import { useDispatch, useSelector } from "react-redux";
+import { fetchTasks } from "../redux/slices/taskSlice";
+import { CheckSquare } from "lucide-react";
 
 export function Tasks() {
+  const dispatch = useDispatch();
   const { tasks } = useSelector((state) => state.tasks);
+
+  useEffect(() => {
+    dispatch(fetchTasks());
+  }, [dispatch]);
 
   const pending = tasks.filter((t) => t.status !== "completed");
   const completed = tasks.filter((t) => t.status === "completed");

@@ -129,10 +129,11 @@ export function Onboarding() {
 
           <button
             type="button"
+            disabled={isFinishing}
             onClick={handleFinishOnboarding}
-            className="text-xs font-semibold text-slate-400 hover:text-slate-600 transition cursor-pointer"
+            className="text-xs font-semibold text-slate-400 hover:text-slate-600 transition cursor-pointer disabled:opacity-50"
           >
-            Skip setup
+            {isFinishing ? "Finishing..." : "Skip setup"}
           </button>
         </div>
 
@@ -358,8 +359,12 @@ export function Onboarding() {
                     >
                       <option value="work">Work</option>
                       <option value="personal">Personal</option>
-                      <option value="health">Health & Wellness</option>
-                      <option value="learning">Learning</option>
+                      <option value="health">Health &amp; Wellness</option>
+                      <option value="fitness">Fitness</option>
+                      <option value="study">Study</option>
+                      <option value="finance">Finance</option>
+                      <option value="errand">Errand</option>
+                      <option value="other">Other</option>
                     </select>
                   </div>
 
