@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Life Manager | LangGraph + RAG + Vector Database System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #090d16;
+      --card-bg: rgba(17, 24, 39, 0.85);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --primary: #6366f1;
+      --primary-glow: rgba(99, 102, 241, 0.35);
+      --secondary: #06b6d4;
+      --accent: #10b981;
+      --pink: #ec4899;
+      --amber: #f59e0b;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --code-bg: #040711;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 2rem 1.5rem 4rem;
+      background-image: 
+        radial-gradient(circle at 10% 10%, rgba(99, 102, 241, 0.15) 0%, transparent 45%),
+        radial-gradient(circle at 90% 80%, rgba(6, 182, 212, 0.12) 0%, transparent 45%),
+        radial-gradient(circle at 50% 50%, rgba(236, 72, 153, 0.05) 0%, transparent 60%);
+      min-height: 100vh;
+    }
+
+    .container { max-width: 1240px; margin: 0 auto; }
+
+    header { text-align: center; margin-bottom: 2.5rem; }
+
+    .badge {
+      display: inline-block;
+      padding: 0.35rem 0.9rem;
+      background: rgba(99, 102, 241, 0.18);
+      color: #a5b4fc;
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      border-radius: 9999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 1rem;
+    }
+
+    h1 {
+      font-size: 2.6rem;
+      font-weight: 800;
+      background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 40%, #818cf8 70%, #06b6d4 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 0.75rem;
+    }
+
+    .subtitle { color: var(--text-muted); font-size: 1.1rem; max-width: 720px; margin: 0 auto; }
+
+    /* Navigation Tabs */
+    .tabs-nav {
+      display: flex;
+      justify-content: center;
+      gap: 0.75rem;
+      margin-bottom: 2.5rem;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--card-border);
+      color: var(--text-muted);
+      padding: 0.75rem 1.4rem;
+      border-radius: 0.75rem;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.25s ease;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .tab-btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+    .tab-btn.active {
+      background: rgba(99, 102, 241, 0.22);
+      border-color: var(--primary);
+      color: #fff;
+      box-shadow: 0 4px 18px var(--primary-glow);
+    }
+
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; animation: fadeIn 0.3s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* Section Cards */
+    .dashboard-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 1.25rem;
+      padding: 2.25rem;
+      margin-bottom: 2rem;
+      backdrop-filter: blur(14px);
+    }
+
+    .card-title {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-bottom: 0.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .card-subtitle {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      margin-bottom: 1.75rem;
+    }
+
+    /* LangGraph Visualizer */
+    .graph-container {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 1.5rem;
+    }
+
+    @media (max-width: 900px) {
+      .graph-container { grid-template-columns: 1fr; }
+    }
+
+    .graph-canvas {
+      background: #040711;
+      border: 1px solid var(--card-border);
+      border-radius: 1rem;
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      position: relative;
+    }
+
+    .graph-node {
+      background: rgba(30, 41, 59, 0.7);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 0.75rem;
+      padding: 1rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      position: relative;
+    }
+
+    .graph-node.active-node {
+      border-color: var(--primary);
+      background: rgba(99, 102, 241, 0.25);
+      box-shadow: 0 0 20px var(--primary-glow);
+      transform: scale(1.02);
+    }
+
+    .graph-node.critic-node {
+      border-left: 4px solid var(--amber);
+    }
+
+    .graph-node.decision-node {
+      border-left: 4px solid var(--pink);
+    }
+
+    .graph-node.vector-node {
+      border-left: 4px solid var(--accent);
+    }
+
+    .node-info h4 { font-size: 0.95rem; font-weight: 700; }
+    .node-info p { font-size: 0.8rem; color: var(--text-muted); }
+
+    .node-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.75rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      font-weight: 600;
+    }
+
+    /* State Inspector */
+    .state-inspector {
+      background: #040711;
+      border: 1px solid var(--card-border);
+      border-radius: 1rem;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .state-title {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 0.75rem;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    pre.state-box {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      color: #a5f3fc;
+      background: transparent;
+      overflow-y: auto;
+      max-height: 480px;
+      line-height: 1.5;
+    }
+
+    /* Controls */
+    .sim-controls {
+      display: flex;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 0.75rem 1.4rem;
+      border-radius: 0.65rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .btn-primary { background: linear-gradient(135deg, var(--primary) 0%, #4f46e5 100%); color: #fff; }
+    .btn-primary:hover { opacity: 0.92; transform: translateY(-1px); }
+    .btn-secondary { background: rgba(255, 255, 255, 0.08); color: var(--text); border: 1px solid var(--card-border); }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.12); }
+
+    /* Vector DB Section */
+    .vector-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1.5rem;
+    }
+
+    .vector-card {
+      background: #040711;
+      border: 1px solid var(--card-border);
+      border-radius: 1rem;
+      padding: 1.5rem;
+      position: relative;
+    }
+
+    .vector-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid var(--card-border);
+    }
+
+    .collection-name {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 0.95rem;
+    }
+
+    .meta-list {
+      font-size: 0.84rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .meta-item {
+      display: flex;
+      justify-content: space-between;
+      color: var(--text-muted);
+    }
+
+    .meta-val {
+      font-family: 'JetBrains Mono', monospace;
+      color: #fff;
+    }
+
+    /* Code View */
+    pre.code-view {
+      background: #040711;
+      border: 1px solid var(--card-border);
+      border-radius: 0.75rem;
+      padding: 1.25rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82rem;
+      color: #e2e8f0;
+      overflow-x: auto;
+      line-height: 1.6;
+    }
+
+    .comment { color: #64748b; }
+    .keyword { color: #ec4899; }
+    .fn { color: #38bdf8; }
+    .str { color: #34d399; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <span class="badge">Next-Gen Architecture Simulation</span>
+      <h1>AI Life Manager: LangGraph + RAG + Vector DB</h1>
+      <p class="subtitle">Complete working model with multi-agent state machines, HNSW vector search, and self-evaluating reflection loops</p>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <div class="tabs-nav">
+      <button class="tab-btn active" onclick="switchTab('sim')">⚡ Live State Machine Simulator</button>
+      <button class="tab-btn" onclick="switchTab('vdb')">🗄️ Vector Database Architecture</button>
+      <button class="tab-btn" onclick="switchTab('graph')">🔄 LangGraph Architecture & Nodes</button>
+      <button class="tab-btn" onclick="switchTab('code')">💻 Implementation Code</button>
+    </div>
+
+    <!-- TAB 1: Live State Machine Simulator -->
+    <div id="tab-sim" class="tab-pane active">
+      <div class="dashboard-card">
+        <div class="card-title">
+          <span>LangGraph Cyclic Execution Simulator</span>
+        </div>
+        <p class="card-subtitle">Watch how the immutable state flows through the classifier, RAG vector retrieval, conditional routing, and the self-correcting Critic agent.</p>
+
+        <div class="sim-controls">
+          <button class="btn btn-primary" onclick="startSimulation()">▶ Run Step-by-Step Execution</button>
+          <button class="btn btn-secondary" onclick="resetSim()">↺ Reset State</button>
+          <div style="margin-left: auto; display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+            <span style="color: var(--text-muted);">Current Node:</span>
+            <span id="currentNodeLabel" style="font-family: 'JetBrains Mono'; font-weight: 700; color: var(--primary);">IDLE</span>
+          </div>
+        </div>
+
+        <div class="graph-container">
+          <!-- Left: Visual Graph Nodes -->
+          <div class="graph-canvas">
+            <div class="graph-node" id="node-start">
+              <div class="node-info">
+                <h4>1. START &amp; Intent Classifier</h4>
+                <p>Categorizes user stress, capacity, and intent.</p>
+              </div>
+              <span class="node-tag">Classifier</span>
+            </div>
+
+            <div class="graph-node vector-node" id="node-rag">
+              <div class="node-info">
+                <h4>2. Parallel Vector Retriever (RAG)</h4>
+                <p>Embeds query via Gemini & queries User Memory + Clinical Knowledge collections.</p>
+              </div>
+              <span class="node-tag" style="color: var(--accent);">HNSW Vector Search</span>
+            </div>
+
+            <div class="graph-node decision-node" id="node-router">
+              <div class="node-info">
+                <h4>3. Capacity &amp; Burnout Router</h4>
+                <p>Conditional Edge: Routes to De-escalation or Task Optimizer.</p>
+              </div>
+              <span class="node-tag" style="color: var(--pink);">Branch Gate</span>
+            </div>
+
+            <div class="graph-node" id="node-agent">
+              <div class="node-info">
+                <h4>4. Specialized Agent Synthesizer</h4>
+                <p>Generates tailored DayPlan grounding in retrieved memories.</p>
+              </div>
+              <span class="node-tag">Multi-LLM Synthesizer</span>
+            </div>
+
+            <div class="graph-node critic-node" id="node-critic">
+              <div class="node-info">
+                <h4>5. Self-Reflective Critic Agent</h4>
+                <p>Validates mental overload, safety guardrails & circadian fit.</p>
+              </div>
+              <span class="node-tag" style="color: var(--amber);">Critic Loop</span>
+            </div>
+
+            <div class="graph-node" id="node-end">
+              <div class="node-info">
+                <h4>6. Persist &amp; Dispatch</h4>
+                <p>Saves validated DayPlan to MongoDB & sends response to client.</p>
+              </div>
+              <span class="node-tag">Output</span>
+            </div>
+          </div>
+
+          <!-- Right: Live State Inspector -->
+          <div class="state-inspector">
+            <div class="state-title">
+              <span>AgentState Inspector</span>
+              <span id="simStepCount">Step 0/5</span>
+            </div>
+            <pre class="state-box" id="stateViewer">
+{
+  "userId": "usr_9981",
+  "query": "I am having extreme panic about tomorrow's presentation",
+  "mood": "anxious",
+  "energyLevel": 2,
+  "stressLevel": 9,
+  "capacity": "unknown",
+  "retrievedContexts": [],
+  "draftPlan": null,
+  "criticEvaluation": null
+}
+            </pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: Vector Database Architecture -->
+    <div id="tab-vdb" class="tab-pane">
+      <div class="dashboard-card">
+        <div class="card-title">Vector Database Schema &amp; Indexing Strategy</div>
+        <p class="card-subtitle">Designed for MongoDB Atlas Vector Search or Pinecone with isolated multi-tenant namespaces.</p>
+
+        <div class="vector-grid">
+          <div class="vector-card">
+            <div class="vector-card-header">
+              <span class="collection-name">📁 user_memories</span>
+              <span class="node-tag">Episodic RAG</span>
+            </div>
+            <div class="meta-list">
+              <div class="meta-item"><span>Vector Dimension</span><span class="meta-val">768 (Gemini)</span></div>
+              <div class="meta-item"><span>Distance Metric</span><span class="meta-val">Cosine</span></div>
+              <div class="meta-item"><span>Indexing Method</span><span class="meta-val">HNSW (ef=64, M=16)</span></div>
+              <div class="meta-item"><span>Tenant Partitioning</span><span class="meta-val">Filter by { userId }</span></div>
+              <div class="meta-item"><span>Ingested From</span><span class="meta-val">Mood notes, check-ins, journals</span></div>
+            </div>
+          </div>
+
+          <div class="vector-card">
+            <div class="vector-card-header">
+              <span class="collection-name">📁 clinical_wellness_kb</span>
+              <span class="node-tag">Verified RAG</span>
+            </div>
+            <div class="meta-list">
+              <div class="meta-item"><span>Vector Dimension</span><span class="meta-val">768 (Gemini)</span></div>
+              <div class="meta-item"><span>Distance Metric</span><span class="meta-val">Cosine</span></div>
+              <div class="meta-item"><span>Indexing Method</span><span class="meta-val">HNSW (ef=64, M=16)</span></div>
+              <div class="meta-item"><span>Access Control</span><span class="meta-val">Global (Read-Only)</span></div>
+              <div class="meta-item"><span>Content Domains</span><span class="meta-val">CBT, Circadian, Ergonomics</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: LangGraph Architecture Details -->
+    <div id="tab-graph" class="tab-pane">
+      <div class="dashboard-card">
+        <div class="card-title">LangGraph State Machine Topology</div>
+        <p class="card-subtitle">Why LangGraph? It eliminates rigid linear pipelines by introducing state loops and conditional branching.</p>
+
+        <div style="line-height: 1.8; font-size: 0.95rem; color: #cbd5e1;">
+          <p><strong>1. Adaptive Branching (Burnout Protection):</strong> If the user's stress level is > 7 or energy < 3, the graph conditionally branches away from the standard <code>TaskOptimizerAgent</code> directly to the <code>RecoveryAgent</code>.</p>
+          <p style="margin-top: 1rem;"><strong>2. The Critic Reflection Loop:</strong> Before any plan is returned to the user, the <code>CriticEvaluator</code> checks if the suggested schedule demands more than the user's available cognitive energy. If it fails, the graph <em>cycles back</em> and re-generates a calmer schedule.</p>
+          <p style="margin-top: 1rem;"><strong>3. Multi-Provider Fallback:</strong> If Google Gemini encounters rate-limits, the graph automatically delegates synthesis to Mistral AI or Cohere.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: Code Implementation -->
+    <div id="tab-code" class="tab-pane">
+      <div class="dashboard-card">
+        <div class="card-title">Runnable LangGraph.js Implementation Blueprint</div>
+        <p class="card-subtitle">How the graph is compiled and dispatched in Node.js backend.</p>
+
+        <pre class="code-view">
+<span class="keyword">import</span> { StateGraph, END } <span class="keyword">from</span> <span class="str">"@langchain/langgraph"</span>;
+
+<span class="comment">// 1. Build the State Graph</span>
+<span class="keyword">export function</span> <span class="fn">buildLifeManagerGraph</span>() {
+  <span class="keyword">const</span> workflow = <span class="keyword">new</span> <span class="fn">StateGraph</span>({ channels: AgentChannels })
+    .<span class="fn">addNode</span>(<span class="str">"classify_intent"</span>, classifyIntentAndCapacity)
+    .<span class="fn">addNode</span>(<span class="str">"vector_retriever"</span>, retrieveFromVectorDb)
+    .<span class="fn">addNode</span>(<span class="str">"recovery_agent"</span>, runRecoveryAgent)
+    .<span class="fn">addNode</span>(<span class="str">"task_optimizer_agent"</span>, runTaskOptimizerAgent)
+    .<span class="fn">addNode</span>(<span class="str">"critic_agent"</span>, evaluatePlanWithCritic)
+    .<span class="fn">addNode</span>(<span class="str">"persist_state"</span>, savePlanToDatabase)
+
+    <span class="comment">// Edges</span>
+    .<span class="fn">addEdge</span>(<span class="str">"__start__"</span>, <span class="str">"classify_intent"</span>)
+    .<span class="fn">addEdge</span>(<span class="str">"classify_intent"</span>, <span class="str">"vector_retriever"</span>)
+
+    <span class="comment">// Conditional Routing based on mental capacity</span>
+    .<span class="fn">addConditionalEdges</span>(<span class="str">"vector_retriever"</span>, (state) => {
+      <span class="keyword">return</span> state.capacity === <span class="str">"light"</span> ? <span class="str">"recovery_agent"</span> : <span class="str">"task_optimizer_agent"</span>;
+    })
+
+    .<span class="fn">addEdge</span>(<span class="str">"recovery_agent"</span>, <span class="str">"critic_agent"</span>)
+    .<span class="fn">addEdge</span>(<span class="str">"task_optimizer_agent"</span>, <span class="str">"critic_agent"</span>)
+
+    <span class="comment">// Reflection Loop: If Critic Score < 0.85, re-plan!</span>
+    .<span class="fn">addConditionalEdges</span>(<span class="str">"critic_agent"</span>, (state) => {
+      <span class="keyword">if</span> (state.criticEvaluation.score >= 0.85 || state.iterationCount >= 3) {
+        <span class="keyword">return</span> <span class="str">"persist_state"</span>;
+      }
+      <span class="keyword">return</span> <span class="str">"recovery_agent"</span>; <span class="comment">// Self-Correction Loop</span>
+    }, {
+      persist_state: <span class="str">"persist_state"</span>,
+      recovery_agent: <span class="str">"recovery_agent"</span>
+    })
+
+    .<span class="fn">addEdge</span>(<span class="str">"persist_state"</span>, END);
+
+  <span class="keyword">return</span> workflow.<span class="fn">compile</span>();
+}
+        </pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+      document.getElementById('tab-' + tabId).classList.add('active');
+      event.target.classList.add('active');
+    }
+
+    let simStep = 0;
+    let timer = null;
+
+    const simStages = [
+      {
+        nodeId: "node-start",
+        name: "CLASSIFY_INTENT",
+        state: {
+          userId: "usr_9981",
+          query: "Extreme presentation panic tomorrow",
+          mood: "anxious",
+          energyLevel: 2,
+          stressLevel: 9,
+          capacity: "light (Burnout Risk Detected)",
+          retrievedContexts: [],
+          draftPlan: null,
+          criticEvaluation: null
+        }
+      },
+      {
+        nodeId: "node-rag",
+        name: "VECTOR_SEARCH (RAG)",
+        state: {
+          userId: "usr_9981",
+          queryVector: "[0.024, -0.091, 0.441, ... 768 floats]",
+          retrievedContexts: [
+            { source: "user_memories", text: "Oct 2: 10-min walk & 3 micro-cards reduced presentation anxiety", sim: 0.94 },
+            { source: "clinical_kb", text: "Physiological Sigh (2 rapid inhales, long exhale) de-escalates cortisol", sim: 0.89 }
+          ],
+          capacity: "light"
+        }
+      },
+      {
+        nodeId: "node-router",
+        name: "CAPACITY_ROUTER",
+        state: {
+          routingDecision: "Routed to RECOVERY_AGENT (Energy < 3, Stress > 8)",
+          bypassed: "TaskOptimizerAgent (heavy work disabled)"
+        }
+      },
+      {
+        nodeId: "node-agent",
+        name: "RECOVERY_AGENT_SYNTHESIZER",
+        state: {
+          draftPlan: {
+            summary: "Gentle recovery pacing focusing on presentation de-escalation",
+            focusTasks: [
+              { title: "15-minute slide bullet-point review", timeSlot: "11:00 AM", reason: "Low cognitive load" }
+            ],
+            wellnessActivities: [
+              { title: "10-minute outdoor decompression walk", category: "rest" },
+              { title: "2 cycles of 4-7-8 physiological breathing", category: "mindfulness" }
+            ]
+          }
+        }
+      },
+      {
+        nodeId: "node-critic",
+        name: "CRITIC_EVALUATOR (SELF-REFLECTION)",
+        state: {
+          criticEvaluation: {
+            score: 0.95,
+            isBurnoutSafe: true,
+            fitsCircadianWindow: true,
+            verdict: "APPROVED (Plan respects user capacity)"
+          }
+        }
+      },
+      {
+        nodeId: "node-end",
+        name: "PERSIST & RETURN",
+        state: {
+          status: "SUCCESS_200_OK",
+          persistedTo: "MongoDB + VectorStore",
+          totalLatency: "940ms",
+          providerUsed: "Google Gemini 2.0 Flash"
+        }
+      }
+    ];
+
+    function startSimulation() {
+      resetSim();
+      runNextStep();
+    }
+
+    function runNextStep() {
+      if (simStep >= simStages.length) return;
+
+      document.querySelectorAll('.graph-node').forEach(n => n.classList.remove('active-node'));
+
+      const current = simStages[simStep];
+      const el = document.getElementById(current.nodeId);
+      if (el) el.classList.add('active-node');
+
+      document.getElementById('currentNodeLabel').innerText = current.name;
+      document.getElementById('simStepCount').innerText = `Step ${simStep + 1}/${simStages.length}`;
+      document.getElementById('stateViewer').innerText = JSON.stringify(current.state, null, 2);
+
+      simStep++;
+      if (simStep < simStages.length) {
+        timer = setTimeout(runNextStep, 1400);
+      }
+    }
+
+    function resetSim() {
+      clearTimeout(timer);
+      simStep = 0;
+      document.querySelectorAll('.graph-node').forEach(n => n.classList.remove('active-node'));
+      document.getElementById('currentNodeLabel').innerText = "IDLE";
+      document.getElementById('simStepCount').innerText = "Step 0/5";
+      document.getElementById('stateViewer').innerText = "Click 'Run Step-by-Step Execution' to start.";
+    }
+  </script>
+</body>
+</html>
