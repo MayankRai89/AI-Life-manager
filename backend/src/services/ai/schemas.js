@@ -19,8 +19,8 @@ export const wellnessActivitySchema = z.object({
 export const dayPlanOutputSchema = z.object({
   summary: z.string().min(5).max(1000),
   orderedTaskIds: z.array(z.string()).optional().default([]),
-  focusTasks: z.array(focusTaskSchema).default([]),
-  wellnessActivities: z.array(wellnessActivitySchema).default([]),
+  focusTasks: z.array(z.union([focusTaskSchema, z.string().min(1)])).default([]),
+  wellnessActivities: z.array(z.union([wellnessActivitySchema, z.string().min(1)])).default([]),
   notes: z.string().optional().default(""),
 });
 

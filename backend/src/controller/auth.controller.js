@@ -79,12 +79,16 @@ async function deleteAllUserData(userId) {
     });
     return { transactional: true };
   } catch (err) {
-    // Standalone MongoDB / MongoMemoryServer without replica set throws code 20 or message about transaction numbers
+    // Standalone MongoDB / MongoMemoryServer without replica set wraps code 20 in originalError
     const msg = String(err?.message || "");
+    const origCode =
+      err?.originalError?.code || err?.errorResponse?.originalError?.code;
     if (
       err?.code === 20 ||
-      msg.includes("Transaction numbers are only allowed") ||
-      msg.includes("does not support transactions")
+      origCode === 20 ||
+      /transaction numbers|does not support transactions|does not support retryable writes/i.test(
+        msg,
+      )
     ) {
       await deleteOps(null);
       return { transactional: false };
@@ -175,7 +179,8 @@ export const register = async (req, res) => {
       onboardingCompleted: false,
       consent: {
         aiPersonalization: false,
-        privacyPolicyVersion: process.env.PRIVACY_POLICY_VERSION || "2026-12-24",
+        privacyPolicyVersion:
+          process.env.PRIVACY_POLICY_VERSION || "2026-12-24",
       },
     };
 
@@ -283,9 +288,15 @@ export const login = async (req, res) => {
       });
     }
 
-    if (user.onboardingCompleted === undefined || user.onboardingCompleted === null) {
+    if (
+      user.onboardingCompleted === undefined ||
+      user.onboardingCompleted === null
+    ) {
       user.onboardingCompleted = true;
-      await User.updateOne({ _id: user._id }, { $set: { onboardingCompleted: true } });
+      await User.updateOne(
+        { _id: user._id },
+        { $set: { onboardingCompleted: true } },
+      );
     }
 
     const token = generateToken(user._id);
@@ -447,7 +458,9 @@ export const updateProfile = async (req, res) => {
         } else if (key === "phoneNumber") {
           updates[key] = req.body[key]?.trim() || undefined;
         } else if (key === "consent") {
-          const aiPersonalization = Boolean(req.body.consent?.aiPersonalization);
+          const aiPersonalization = Boolean(
+            req.body.consent?.aiPersonalization,
+          );
           updates.consent = {
             aiPersonalization,
             consentedAt: aiPersonalization ? new Date() : null,
@@ -467,7 +480,7 @@ export const updateProfile = async (req, res) => {
                   : { "aiConsent.withdrawnAt": new Date() }),
               },
             },
-            { upsert: true }
+            { upsert: true },
           ).catch(() => {});
         } else if (key === "onboardingCompleted") {
           updates.onboardingCompleted = Boolean(req.body.onboardingCompleted);
@@ -483,7 +496,7 @@ export const updateProfile = async (req, res) => {
       {
         returnDocument: "after",
         runValidators: true,
-      }
+      },
     ).select("-password");
 
     return res.status(200).json({
@@ -594,10 +607,7 @@ export const resetPassword = async (req, res) => {
       });
     }
 
-    const hashedToken = crypto
-      .createHash("sha256")
-      .update(token)
-      .digest("hex");
+    const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
 
     const user = await User.findOne({
       passwordResetToken: hashedToken,
@@ -619,7 +629,7 @@ export const resetPassword = async (req, res) => {
     // Revoke all active refresh tokens after password reset
     await RefreshToken.updateMany(
       { userId: user._id, revokedAt: null },
-      { $set: { revokedAt: new Date() } }
+      { $set: { revokedAt: new Date() } },
     );
 
     return res.status(200).json({
@@ -683,7 +693,8 @@ export const deleteMe = async (req, res) => {
     console.error("Delete Account Error:", error);
     return res.status(500).json({
       status: "error",
-      message: "An error occurred while deleting your account. Please try again.",
+      message:
+        "An error occurred while deleting your account. Please try again.",
     });
   }
 };

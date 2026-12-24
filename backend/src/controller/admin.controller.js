@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import DayPlan from "../model/dayPlan.model.js";
 import MoodCheckIn from "../model/moodCheckIns.model.js";
+import { getProviderTelemetry } from "../services/ai/providerMetrics.js";
 import asyncHandler from "../utils/asyncHandler.js";
 
 /**
@@ -376,6 +377,22 @@ export const getStats = asyncHandler(async (req, res) => {
       byCapacityLevel: formatBreakdown(statsResult?.byCapacityLevel),
       byPromptVersion: formatBreakdown(statsResult?.byPromptVersion),
       byDay: formatBreakdown(statsResult?.byDay),
+    },
+  });
+});
+
+/**
+ * @desc    Get AI provider health, latency, circuit breakers, tokens, and estimated cost (no PII)
+ * @route   GET /api/admin/providers
+ * @access  Private (Admin only)
+ */
+export const getProviderHealth = asyncHandler(async (req, res) => {
+  res.status(200).json({
+    status: "success",
+    data: {
+      mode: (process.env.AI_MODE || "fallback").toLowerCase(),
+      providers: getProviderTelemetry(),
+      checkedAt: new Date().toISOString(),
     },
   });
 });

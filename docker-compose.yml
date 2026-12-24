@@ -1,6 +1,6 @@
 services:
   # ============================================================
-  # 1. Database: MongoDB 7.0 Service
+  # 1. Database: MongoDB 7.0
   # ============================================================
   mongodb:
     image: mongo:7.0
@@ -20,7 +20,28 @@ services:
       start_period: 10s
 
   # ============================================================
-  # 2. Backend: Express 5 + Multi-LLM API Service
+  # 2. Cache & Queue: Redis 7 (BullMQ + Distributed Rate Limit)
+  # ============================================================
+  redis:
+    image: redis:7-alpine
+    container_name: ai_life_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - ai-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  # ============================================================
+  # 3. Backend: Express 5 + Multi-LLM + LangGraph API Service
   # ============================================================
   backend:
     build:
@@ -33,17 +54,48 @@ services:
     environment:
       - PORT=3000
       - NODE_ENV=production
-      - CLIENT_URL=http://localhost:5173
-      # MONGODB_URI comes from env_file (Atlas URI) — no override needed
-      # The app sets dns.setServers(["8.8.8.8","1.1.1.1"]) internally for SRV resolution
+      - CLIENT_URL=http://localhost:8080,http://localhost:5173
+      - REDIS_URL=redis://redis:6379
     env_file:
       - ./backend/.env
-    # No depends_on needed when using Atlas (external cloud DB)
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - ai-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3000/api/health/ready || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ============================================================
+  # 4. Background Worker: BullMQ AI & Notifications Processor
+  # ============================================================
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ai_life_worker
+    restart: unless-stopped
+    command: ["node", "src/workers/aiWorker.js"]
+    environment:
+      - NODE_ENV=production
+      - REDIS_URL=redis://redis:6379
+      - BULLMQ_CONCURRENCY=5
+    env_file:
+      - ./backend/.env
+    depends_on:
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
     networks:
       - ai-network
 
   # ============================================================
-  # 3. Frontend: React + Vite + Nginx Reverse Proxy
+  # 5. Frontend: React + Vite + Nginx Reverse Proxy
   # ============================================================
   frontend:
     build:
@@ -52,16 +104,18 @@ services:
     container_name: ai_life_frontend
     restart: unless-stopped
     ports:
-      # Access frontend at http://localhost:8080 (avoids clash with local npm run dev on 5173)
       - "8080:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     networks:
       - ai-network
 
 volumes:
   mongo-data:
     name: ai_life_mongo_data
+  redis-data:
+    name: ai_life_redis_data
 
 networks:
   ai-network:

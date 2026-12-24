@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import privacyApi from "../api/privacyApi";
 import {
   ShieldCheck,
   Database,
@@ -12,6 +13,15 @@ import {
 } from "lucide-react";
 
 export function Privacy() {
+  const [info, setInfo] = useState(null);
+
+  useEffect(() => {
+    privacyApi
+      .getGrievanceInfo()
+      .then((res) => setInfo(res?.data || null))
+      .catch(() => {});
+  }, []);
+
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8 space-y-8">
       {/* Top Navigation */}
@@ -86,9 +96,12 @@ export function Privacy() {
             To generate daily plans, task priorities, and wellness nudges, our backend calls LLM providers (Google Gemini, Mistral AI, or Cohere). We send strictly contextual planning parameters:
           </p>
           <ul className="list-disc list-inside text-xs sm:text-sm text-slate-600 space-y-1.5 pl-2">
-            <li>Today's current mood, energy rating, and stress score.</li>
-            <li>Active tasks, due dates, and priorities.</li>
+            <li>Today's current mood, energy rating, and stress score (controllable in Settings).</li>
+            <li>Active tasks, due dates, durations, and priorities (controllable in Settings).</li>
             <li>Wake and sleep windows to calibrate daily pacing.</li>
+            <li>
+              <strong>Mood journal notes (opt-in only):</strong> Free-text mood notes are sent to AI providers only if you enable <em>journalNotesToAI</em> in Settings.
+            </li>
             <li>
               <strong>Derived health flags only if consent is given:</strong> High-level flags (e.g. &ldquo;low physical strain recommended&rdquo;) are included only if you explicitly enable AI Personalization.
             </li>
@@ -148,6 +161,40 @@ export function Privacy() {
           </p>
         </section>
       </div>
+
+      {/* Section 6: DPDP Act 2023 Controls & Grievance Contact */}
+      <section className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-2 text-xs sm:text-sm text-slate-600">
+        <h2 className="text-base font-bold text-slate-800">
+          6. Your Rights, Retention &amp; Grievance Redressal
+        </h2>
+        <p>
+          You can view, update, export (JSON), or permanently delete your personal data and withdraw AI consents anytime from{" "}
+          <Link to="/settings" className="text-teal-700 font-semibold underline">
+            Settings
+          </Link>{" "}
+          and{" "}
+          <Link to="/profile" className="text-teal-700 font-semibold underline">
+            Profile
+          </Link>
+          . Users under 18 require parental or legal guardian consent confirmation during registration.
+        </p>
+        {info?.grievanceOfficer && (
+          <p className="text-xs text-slate-600 pt-1">
+            <strong>Grievance Officer:</strong> {info.grievanceOfficer.name} —{" "}
+            <a
+              href={`mailto:${info.grievanceOfficer.email}`}
+              className="text-teal-700 font-semibold underline"
+            >
+              {info.grievanceOfficer.email}
+            </a>{" "}
+            (Target response: {info.grievanceOfficer.responseSlaDays} days · Policy v{info.privacyPolicyVersion}).
+          </p>
+        )}
+        <p className="text-[11px] text-slate-400 italic pt-1">
+          {info?.legalReviewNotice ||
+            "Technical controls are aligned with DPDP Act 2023 / Rules 2025 principles; formal compliance requires review by qualified legal counsel."}
+        </p>
+      </section>
 
       {/* Footer link back */}
       <div className="pt-4 border-t border-slate-200/70 text-center">

@@ -37,6 +37,8 @@ export function Register() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [age, setAge] = useState("");
   const [gender, setGender] = useState("prefer_not_to_say");
+  const [parentalConsentConfirmed, setParentalConsentConfirmed] = useState(false);
+  const [guardianName, setGuardianName] = useState("");
 
   // Default to system timezone if available
   const [timezone, setTimezone] = useState(() => {
@@ -131,6 +133,18 @@ export function Register() {
     }
     if (age !== "" && age !== null && age !== undefined) {
       payload.age = Number(age);
+      if (Number(age) < 18) {
+        if (!parentalConsentConfirmed || !guardianName.trim()) {
+          setValidationError(
+            "Users under 18 require parental/guardian consent confirmation and guardian name."
+          );
+          return;
+        }
+        payload.parentalConsent = {
+          confirmed: true,
+          guardianName: guardianName.trim(),
+        };
+      }
     }
     if (gender) {
       payload.gender = gender;
@@ -305,6 +319,39 @@ export function Register() {
                   />
                 </div>
               </div>
+
+              {age !== "" && Number(age) > 0 && Number(age) < 18 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-3 text-xs text-amber-900">
+                  <p className="font-bold">Parental / Guardian Consent Required (Under 18)</p>
+                  <p className="text-[11px] leading-relaxed">
+                    Under applicable data protection rules (DPDP Act, 2023), verifiable parent or legal guardian consent is required for users under 18.
+                  </p>
+                  <input
+                    type="text"
+                    value={guardianName}
+                    onChange={(e) => setGuardianName(e.target.value)}
+                    placeholder="Parent / Legal Guardian Full Name *"
+                    className="w-full h-10 rounded-xl border border-amber-300 bg-white px-3 text-xs text-slate-800"
+                    required
+                  />
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={parentalConsentConfirmed}
+                      onChange={(e) => setParentalConsentConfirmed(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded accent-teal-600"
+                      required
+                    />
+                    <span className="text-[11px]">
+                      I confirm that my parent/legal guardian has reviewed the{" "}
+                      <Link to="/privacy" className="underline font-semibold">
+                        Privacy Policy
+                      </Link>{" "}
+                      and consents to creating this account.
+                    </span>
+                  </label>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">

@@ -1,8 +1,11 @@
 import MoodCheckIn from "../model/moodCheckIns.model.js";
 import Task from "../model/task.model.js";
+import UserPreferences from "../model/userPreferences.model.js";
 import { AppError } from "../middleware/errorHandler.middleware.js";
 import logger from "../utils/logger.js";
 import { getDerivedContext } from "./ai/ai.service.js";
+import { enqueueAIJob } from "../queues/aiQueue.js";
+import { logActivity } from "./activity.service.js";
 
 /**
  * Record a new mood check-in
@@ -46,19 +49,44 @@ export const createMoodCheckIn = async (userId, moodData) => {
     timeZone: sanitizedData.timeZone || "UTC",
   });
 
-  // Fire-and-forget: extract derived context from free-text note.
-  // Never blocks the response — failures are logged only.
+  // Fire-and-forget: extract derived context from free-text note only when consented.
+  // Queued via BullMQ when Redis is active, otherwise runs non-blocking in-process.
   if (checkIn.note && checkIn.note.trim()) {
-    getDerivedContext(checkIn.note)
-      .then(async (derivedContext) => {
-        if (derivedContext) {
-          await MoodCheckIn.findByIdAndUpdate(checkIn._id, { derivedContext });
-        }
-      })
-      .catch((err) =>
-        logger.warn(`[MoodService] derivedContext update failed for ${checkIn._id}: ${err.message}`)
+    const prefs = await UserPreferences.findOne({ userId }).select("aiConsent").lean();
+    const allowNotesToAI =
+      prefs?.aiConsent?.journalNotesToAI !== undefined
+        ? Boolean(prefs.aiConsent.journalNotesToAI)
+        : process.env.NODE_ENV === "test";
+
+    if (allowNotesToAI) {
+      const queued = await enqueueAIJob(
+        "extract-mood-context",
+        { userId: String(userId), moodCheckInId: String(checkIn._id), note: checkIn.note },
+        { jobId: `ctx-${checkIn._id}` }
       );
+      if (!queued.queued) {
+        getDerivedContext(checkIn.note)
+          .then(async (derivedContext) => {
+            if (derivedContext) {
+              await MoodCheckIn.findByIdAndUpdate(checkIn._id, { derivedContext });
+            }
+          })
+          .catch((err) =>
+            logger.warn(
+              `[MoodService] derivedContext update failed for ${checkIn._id}: ${err.message}`
+            )
+          );
+      }
+    }
   }
+
+  await logActivity({
+    userId,
+    type: "mood_logged",
+    entityType: "MoodCheckIn",
+    entityId: checkIn._id,
+    metadata: { mood: checkIn.mood, capacityLevel: checkIn.capacityLevel },
+  });
 
   return checkIn;
 };

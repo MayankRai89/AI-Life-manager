@@ -48,15 +48,20 @@ export const fetchAIPrioritizedTasks = createAsyncThunk(
 
 export const sendAIChatMessage = createAsyncThunk(
   "ai/sendAIChatMessage",
-  async (message, { rejectWithValue }) => {
+  async (input, { getState, rejectWithValue }) => {
+    const message = typeof input === "string" ? input : input?.message;
+    const explicitConvId = typeof input === "object" ? input?.conversationId : undefined;
+    const conversationId =
+      explicitConvId !== undefined ? explicitConvId : getState().ai.activeConversationId;
     try {
-      const data = await aiApi.sendChat(message);
+      const data = await aiApi.sendChat(message, conversationId || null);
       return {
         userMessage: message,
         aiReply:
           data.data?.reply ||
           data.reply ||
           "I'm here to support your focus and wellbeing.",
+        conversationId: data.data?.conversationId || conversationId || null,
         meta: data.data?.meta,
       };
     } catch (err) {
@@ -67,6 +72,54 @@ export const sendAIChatMessage = createAsyncThunk(
           err.message ||
           "Unable to reach the AI assistant right now.",
       });
+    }
+  }
+);
+
+export const fetchConversations = createAsyncThunk(
+  "ai/fetchConversations",
+  async (_, { rejectWithValue }) => {
+    try {
+      const data = await aiApi.listConversations();
+      return data.data?.conversations || [];
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || "Failed to load conversations");
+    }
+  }
+);
+
+export const loadConversation = createAsyncThunk(
+  "ai/loadConversation",
+  async (conversationId, { rejectWithValue }) => {
+    try {
+      const data = await aiApi.getConversation(conversationId);
+      return data.data;
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || "Failed to load conversation");
+    }
+  }
+);
+
+export const deleteConversation = createAsyncThunk(
+  "ai/deleteConversation",
+  async (conversationId, { rejectWithValue }) => {
+    try {
+      await aiApi.deleteConversation(conversationId);
+      return conversationId;
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || "Failed to delete conversation");
+    }
+  }
+);
+
+export const decideDayPlan = createAsyncThunk(
+  "ai/decideDayPlan",
+  async ({ planId, action, reason, edits }, { rejectWithValue }) => {
+    try {
+      const data = await aiApi.decideDayPlan(planId, { action, reason, edits });
+      return data.data?.plan || null;
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || "Failed to update day plan decision");
     }
   }
 );
@@ -107,6 +160,8 @@ const aiSlice = createSlice({
     latestNudge: null,
     isNudgeDismissed: false,
     chatMessages: [INITIAL_CHAT_MESSAGE],
+    conversations: [],
+    activeConversationId: null,
     loadingPlan: false,
     loadingScores: false,
     loadingNudge: false,
@@ -133,10 +188,16 @@ const aiSlice = createSlice({
       state.latestNudge = null;
       state.isNudgeDismissed = false;
       state.chatMessages = [INITIAL_CHAT_MESSAGE];
+      state.conversations = [];
+      state.activeConversationId = null;
       state.error = null;
       state.planError = null;
       state.scoresError = null;
       state.nudgeError = null;
+    },
+    startNewConversation: (state) => {
+      state.activeConversationId = null;
+      state.chatMessages = [INITIAL_CHAT_MESSAGE];
     },
     clearAIError: (state) => {
       state.error = null;
@@ -225,6 +286,9 @@ const aiSlice = createSlice({
       })
       .addCase(sendAIChatMessage.fulfilled, (state, action) => {
         state.loadingChat = false;
+        if (action.payload.conversationId) {
+          state.activeConversationId = action.payload.conversationId;
+        }
         state.chatMessages.push({
           sender: "user",
           text: action.payload.userMessage,
@@ -235,6 +299,38 @@ const aiSlice = createSlice({
           text: action.payload.aiReply,
           timestamp: new Date().toISOString(),
         });
+      })
+      .addCase(fetchConversations.fulfilled, (state, action) => {
+        state.conversations = action.payload || [];
+      })
+      .addCase(loadConversation.fulfilled, (state, action) => {
+        const conv = action.payload?.conversation;
+        const msgs = action.payload?.messages || [];
+        if (conv?._id) state.activeConversationId = conv._id;
+        state.chatMessages =
+          msgs.length > 0
+            ? msgs.map((m) => ({
+                sender: m.role === "user" ? "user" : "ai",
+                text: m.content,
+                timestamp: m.createdAt,
+              }))
+            : [INITIAL_CHAT_MESSAGE];
+      })
+      .addCase(deleteConversation.fulfilled, (state, action) => {
+        state.conversations = state.conversations.filter(
+          (c) => c._id !== action.payload
+        );
+        if (state.activeConversationId === action.payload) {
+          state.activeConversationId = null;
+          state.chatMessages = [INITIAL_CHAT_MESSAGE];
+        }
+      })
+      .addCase(decideDayPlan.fulfilled, (state, action) => {
+        if (action.payload && state.dayPlan) {
+          state.dayPlan.status = action.payload.status;
+          state.dayPlan.plan = action.payload;
+          if (action.payload.summary) state.dayPlan.summary = action.payload.summary;
+        }
       })
       .addCase(sendAIChatMessage.rejected, (state, action) => {
         state.loadingChat = false;
@@ -282,6 +378,7 @@ export const {
   restoreNudge,
   setNudge,
   resetAIState,
+  startNewConversation,
   clearAIError,
 } = aiSlice.actions;
 export default aiSlice.reducer;

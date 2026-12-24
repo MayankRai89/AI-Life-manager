@@ -51,6 +51,8 @@ export function TaskList({ showHeader = true, maxItems = null }) {
   );
   const [dueTime, setDueTime] = useState("17:00");
   const [estimatedDuration, setEstimatedDuration] = useState("30");
+  const [energyRequired, setEnergyRequired] = useState("medium");
+  const [importance, setImportance] = useState("3");
 
   const openCreateModal = () => {
     setEditingTask(null);
@@ -61,6 +63,8 @@ export function TaskList({ showHeader = true, maxItems = null }) {
     setDueDate(new Date().toISOString().split("T")[0]);
     setDueTime("17:00");
     setEstimatedDuration("30");
+    setEnergyRequired("medium");
+    setImportance("3");
     setFormError("");
     setIsModalOpen(true);
   };
@@ -78,6 +82,8 @@ export function TaskList({ showHeader = true, maxItems = null }) {
     );
     setDueTime(task.dueTime || "17:00");
     setEstimatedDuration(task.estimatedDuration ? String(task.estimatedDuration) : "30");
+    setEnergyRequired(task.energyRequired || "medium");
+    setImportance(task.importance ? String(task.importance) : "3");
     setFormError("");
     setIsModalOpen(true);
   };
@@ -95,6 +101,8 @@ export function TaskList({ showHeader = true, maxItems = null }) {
       dueDate,
       dueTime,
       estimatedDuration: Number(estimatedDuration) || 30,
+      energyRequired,
+      importance: Number(importance) || 3,
     };
 
     try {
@@ -561,6 +569,39 @@ export function TaskList({ showHeader = true, maxItems = null }) {
               value={estimatedDuration}
               onChange={(e) => setEstimatedDuration(e.target.value)}
             />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Energy Needed
+              </label>
+              <select
+                value={energyRequired}
+                onChange={(e) => setEnergyRequired(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-teal-500 focus:outline-none"
+              >
+                <option value="low">Low Energy</option>
+                <option value="medium">Medium Energy</option>
+                <option value="high">High Energy</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Importance (1–5)
+              </label>
+              <select
+                value={importance}
+                onChange={(e) => setImportance(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-teal-500 focus:outline-none"
+              >
+                <option value="1">1 — Nice to have</option>
+                <option value="2">2 — Minor</option>
+                <option value="3">3 — Standard</option>
+                <option value="4">4 — Important</option>
+                <option value="5">5 — Critical</option>
+              </select>
+            </div>
           </div>
 
           <div className="flex justify-end gap-2 pt-3 pb-1 border-t border-slate-100 sticky bottom-0 bg-white z-10 mt-3">

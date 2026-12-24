@@ -42,6 +42,7 @@ export default function AdminFeedback() {
   const { user, isAuthenticated } = useSelector((state) => state.auth);
 
   const [stats, setStats] = useState(null);
+  const [providerHealth, setProviderHealth] = useState([]);
   const [feedbackData, setFeedbackData] = useState({
     items: [],
     pagination: { page: 1, limit: 20, total: 0, totalPages: 1 },
@@ -73,9 +74,15 @@ export default function AdminFeedback() {
     setLoadingStats(true);
     setError(null);
     try {
-      const res = await adminApi.getStats({ days });
+      const [res, provRes] = await Promise.all([
+        adminApi.getStats({ days }),
+        adminApi.getProviders().catch(() => null),
+      ]);
       if (res?.data) {
         setStats(res.data);
+      }
+      if (provRes?.data?.providers) {
+        setProviderHealth(provRes.data.providers);
       }
     } catch (err) {
       console.error("Failed to load admin stats:", err);
@@ -331,6 +338,53 @@ export default function AdminFeedback() {
           </p>
         </div>
       </div>
+
+      {/* AI Provider Health & Cost Telemetry */}
+      {providerHealth.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {providerHealth.map((p) => (
+            <div
+              key={p.provider}
+              className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs space-y-2"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-slate-800 capitalize">
+                  {p.provider}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    p.circuitState === "closed"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : p.circuitState === "open"
+                      ? "bg-rose-100 text-rose-800"
+                      : "bg-amber-100 text-amber-800"
+                  }`}
+                >
+                  Circuit: {p.circuitState}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-[11px] text-slate-600 pt-1">
+                <div>
+                  <span className="text-slate-400 block">Avg Latency</span>
+                  <strong className="text-slate-800">{p.avgLatencyMs} ms</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Error Rate</span>
+                  <strong className="text-slate-800">{Math.round(p.errorRate * 100)}%</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Est. Cost</span>
+                  <strong className="text-slate-800">${p.estimatedCostUsd.toFixed(4)}</strong>
+                </div>
+              </div>
+              <p className="text-[10px] text-slate-400">
+                Calls: {p.calls} · Tokens: {p.tokenUsage?.totalTokens || 0}
+                {p.lastErrorType ? ` · Last err: ${p.lastErrorType}` : ""}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Section 2: Recharts Telemetry Visualizations */}
       <div className="space-y-6">

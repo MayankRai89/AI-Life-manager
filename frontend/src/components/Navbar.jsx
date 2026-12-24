@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { logoutUser } from "../redux/slices/authSlice";
 import { resetTasksState } from "../redux/slices/taskSlice";
 import { resetMoodState } from "../redux/slices/moodSlice";
 import { resetAIState } from "../redux/slices/aiSlice";
+import notificationsApi from "../api/notificationsApi";
 import {
   Compass,
   CheckSquare,
@@ -13,6 +14,9 @@ import {
   Sparkles,
   Shield,
   TrendingUp,
+  Sliders,
+  Bell,
+  X,
 } from "lucide-react";
 
 export function Navbar() {
@@ -20,6 +24,49 @@ export function Navbar() {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const { user, isAuthenticated } = useSelector((state) => state.auth);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let active = true;
+    notificationsApi
+      .list({ limit: 8 })
+      .then((res) => {
+        if (!active) return;
+        setNotifications(res?.data?.notifications || []);
+        setUnreadCount(res?.data?.unreadCount || 0);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated]);
+
+  const handleToggleNotifs = async () => {
+    const next = !notifOpen;
+    setNotifOpen(next);
+    if (next && isAuthenticated) {
+      try {
+        const res = await notificationsApi.evaluate();
+        setNotifications(res?.data?.notifications || []);
+        setUnreadCount(res?.data?.unreadCount || 0);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleDismissNotif = async (id) => {
+    try {
+      await notificationsApi.dismiss(id);
+      setNotifications((prev) => prev.filter((n) => n._id !== id));
+      setUnreadCount((c) => Math.max(0, c - 1));
+    } catch {
+      // ignore
+    }
+  };
 
   const handleLogout = async () => {
     await dispatch(logoutUser());
@@ -34,6 +81,7 @@ export function Navbar() {
         { to: "/dashboard", label: "Dashboard", icon: Compass },
         { to: "/tasks", label: "Tasks", icon: CheckSquare },
         { to: "/insights", label: "Insights", icon: TrendingUp },
+        { to: "/settings", label: "Settings", icon: Sliders },
         { to: "/profile", label: "Profile", icon: User },
         ...(user?.role === "admin"
           ? [{ to: "/admin", label: "Admin", icon: Shield }]
@@ -82,9 +130,66 @@ export function Navbar() {
         </nav>
 
         {/* User state / Auth actions */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           {isAuthenticated && user ? (
-            <div className="flex items-center gap-2.5">
+            <div className="relative flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleToggleNotifs}
+                className="relative rounded-xl p-2 text-slate-500 hover:bg-slate-100 hover:text-teal-700 transition cursor-pointer"
+                aria-label="Notifications"
+                title="Smart reminders"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-600 px-1 text-[9px] font-bold text-white">
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div className="absolute right-0 top-12 z-50 w-72 sm:w-80 rounded-2xl border border-slate-200 bg-white shadow-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between px-1 pb-1 border-b border-slate-100">
+                    <span className="text-xs font-bold text-slate-800">Reminders</span>
+                    <button
+                      type="button"
+                      onClick={() => setNotifOpen(false)}
+                      className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {notifications.length === 0 ? (
+                    <p className="py-5 text-center text-xs text-slate-400">
+                      All caught up — no active reminders.
+                    </p>
+                  ) : (
+                    <div className="max-h-64 overflow-y-auto space-y-1.5">
+                      {notifications.map((n) => (
+                        <div
+                          key={n._id}
+                          className="flex items-start justify-between gap-2 rounded-xl bg-slate-50 p-2.5 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-slate-800">{n.title}</p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">{n.message}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDismissNotif(n._id)}
+                            className="text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                            title="Dismiss"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <Link
                 to="/profile"
                 className="flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200/60 py-1 px-2.5 hover:bg-slate-100 transition"

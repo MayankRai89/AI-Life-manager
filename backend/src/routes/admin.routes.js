@@ -1,6 +1,10 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
-import { getFeedback, getStats } from "../controller/admin.controller.js";
+import {
+  getFeedback,
+  getStats,
+  getProviderHealth,
+} from "../controller/admin.controller.js";
 import { protect } from "../middleware/auth.middleware.js";
 import { adminOnly } from "../middleware/admin.middleware.js";
 
@@ -36,5 +40,12 @@ router.get("/feedback", getFeedback);
  * @access  Private (Admin only)
  */
 router.get("/stats", getStats);
+
+/**
+ * @route   GET /api/admin/providers
+ * @desc    Get AI provider latency, circuit breakers, token usage & estimated cost
+ * @access  Private (Admin only)
+ */
+router.get("/providers", getProviderHealth);
 
 export default router;

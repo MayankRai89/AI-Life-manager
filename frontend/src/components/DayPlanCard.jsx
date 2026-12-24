@@ -1,6 +1,10 @@
 import React, { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { fetchAIDayPlan, submitPlanFeedback } from "../redux/slices/aiSlice";
+import {
+  fetchAIDayPlan,
+  submitPlanFeedback,
+  decideDayPlan,
+} from "../redux/slices/aiSlice";
 import { addTask } from "../redux/slices/taskSlice";
 import {
   Sparkles,
@@ -431,6 +435,22 @@ export function DayPlanCard({
       propOnRefresh();
     } else {
       dispatch(fetchAIDayPlan(true));
+    }
+  };
+
+  const handlePlanDecision = async (action) => {
+    if (!planId) return;
+    try {
+      await dispatch(decideDayPlan({ planId, action })).unwrap();
+      setSaveSuccessMsg(
+        action === "accept"
+          ? "Plan accepted! Have a calm, focused day."
+          : "Plan marked as rejected. Refresh anytime for a new suggestion."
+      );
+      setTimeout(() => setSaveSuccessMsg(""), 3500);
+    } catch (err) {
+      setSaveSuccessMsg(typeof err === "string" ? err : "Could not update plan status.");
+      setTimeout(() => setSaveSuccessMsg(""), 3500);
     }
   };
 
@@ -908,8 +928,54 @@ export function DayPlanCard({
         </div>
       )}
 
+      {/* Capacity Budget & Plan Accept/Reject Bar */}
+      <div className="mt-6 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+          {activePlan.meta?.availableMinutes > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-600">
+              Capacity: {activePlan.meta?.totalScheduledMinutes ?? 0} / {activePlan.meta.availableMinutes} min
+            </span>
+          )}
+          {activePlan.meta?.workflowIterations > 1 && (
+            <span className="rounded-md bg-cyan-50 px-2 py-0.5 font-medium text-cyan-800 border border-cyan-200/60">
+              Refined ({activePlan.meta.workflowIterations} passes)
+            </span>
+          )}
+          {(activePlan.status || activePlan.plan?.status) &&
+            (activePlan.status || activePlan.plan?.status) !== "suggested" && (
+              <span
+                className={`rounded-md px-2 py-0.5 font-bold capitalize ${
+                  (activePlan.status || activePlan.plan?.status) === "accepted"
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-amber-100 text-amber-800"
+                }`}
+              >
+                {activePlan.status || activePlan.plan?.status}
+              </span>
+            )}
+        </div>
+        {planId && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handlePlanDecision("accept")}
+              className="rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 transition cursor-pointer"
+            >
+              Accept plan
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePlanDecision("reject")}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition cursor-pointer"
+            >
+              Reject
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Was this plan helpful? Feedback Section */}
-      <div className="mt-6 pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+      <div className="mt-3 pt-3 border-t border-slate-100/70 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 text-slate-600 font-medium">
           <span>Was this plan helpful?</span>
           {feedbackSubmitted && (

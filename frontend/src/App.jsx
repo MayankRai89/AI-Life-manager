@@ -5,6 +5,7 @@ import LandingPage from "./pages/LandingPage";
 import Home from "./pages/Home";
 import Tasks from "./pages/Tasks";
 import Profile from "./pages/Profile";
+import Settings from "./pages/Settings";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Onboarding from "./pages/Onboarding";
@@ -15,9 +16,16 @@ import Privacy from "./pages/Privacy";
 import AdminFeedback from "./pages/AdminFeedback";
 import ColdStartBanner from "./components/ColdStartBanner";
 import useNudges from "./hooks/useNudges";
-import { MessageSquareHeart, X, Send, Sparkles, Loader2, Compass } from "lucide-react";
+import { MessageSquareHeart, X, Send, Sparkles, Loader2, Compass, Plus, Trash2, History } from "lucide-react";
 import { useDispatch, useSelector } from "react-redux";
-import { sendAIChatMessage, resetAIState } from "./redux/slices/aiSlice";
+import {
+  sendAIChatMessage,
+  resetAIState,
+  fetchConversations,
+  loadConversation,
+  deleteConversation,
+  startNewConversation,
+} from "./redux/slices/aiSlice";
 import { fetchCurrentUser, logout } from "./redux/slices/authSlice";
 import { resetTasksState } from "./redux/slices/taskSlice";
 import { resetMoodState } from "./redux/slices/moodSlice";
@@ -74,8 +82,9 @@ export function App() {
   const dispatch = useDispatch();
   const location = useLocation();
   const { isAuthenticated, token } = useSelector((state) => state.auth);
-  const { chatMessages, loadingChat } = useSelector((state) => state.ai);
+  const { chatMessages, loadingChat, conversations, activeConversationId } = useSelector((state) => state.ai);
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [chatInput, setChatInput] = useState("");
 
   // Verify existing session token on app startup
@@ -100,11 +109,18 @@ export function App() {
   // Activate 75-minute in-app wellness nudge cycle only when authenticated
   useNudges();
 
-  const handleSendChat = (e) => {
+  const handleSendChat = async (e) => {
     e.preventDefault();
     if (!chatInput.trim() || loadingChat) return;
-    dispatch(sendAIChatMessage(chatInput.trim()));
+    const text = chatInput.trim();
     setChatInput("");
+    await dispatch(sendAIChatMessage(text));
+    dispatch(fetchConversations());
+  };
+
+  const handleOpenChat = () => {
+    setIsChatOpen(true);
+    dispatch(fetchConversations());
   };
 
   const isLanding = location.pathname === "/";
@@ -157,6 +173,14 @@ export function App() {
             }
           />
           <Route
+            path="/settings"
+            element={
+              <ProtectedRoute>
+                <Settings />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/admin"
             element={
               <ProtectedRoute>
@@ -186,7 +210,7 @@ export function App() {
         <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40">
           {!isChatOpen ? (
             <button
-              onClick={() => setIsChatOpen(true)}
+              onClick={handleOpenChat}
               className="flex items-center gap-2 rounded-full bg-gradient-to-r from-teal-600 to-cyan-600 px-4 py-3 text-xs font-bold text-white shadow-lg shadow-teal-600/25 transition-all duration-200 hover:scale-105 hover:shadow-xl cursor-pointer"
               aria-label="Open AI Companion"
             >
@@ -211,6 +235,32 @@ export function App() {
                 </div>
                 <div className="flex items-center gap-1">
                   <button
+                    onClick={() => {
+                      dispatch(startNewConversation());
+                      setShowHistory(false);
+                    }}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-teal-50 hover:text-teal-700 transition cursor-pointer"
+                    title="New conversation"
+                    aria-label="New conversation"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      setShowHistory((v) => !v);
+                      dispatch(fetchConversations());
+                    }}
+                    className={`rounded-lg p-1.5 transition cursor-pointer ${
+                      showHistory
+                        ? "bg-teal-50 text-teal-700"
+                        : "text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                    }`}
+                    title="Conversation history"
+                    aria-label="Conversation history"
+                  >
+                    <History className="h-4 w-4" />
+                  </button>
+                  <button
                     onClick={() => setIsChatOpen(false)}
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition cursor-pointer"
                     title="Minimize chat"
@@ -221,7 +271,54 @@ export function App() {
                 </div>
               </div>
 
-              {/* Messages Thread */}
+              {/* Persistent Conversation History Panel */}
+              {showHistory ? (
+                <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                  <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Your Past Conversations
+                  </p>
+                  {conversations.length === 0 ? (
+                    <p className="px-2 py-6 text-center text-xs text-slate-400">
+                      No saved conversations yet. Send a message to start one.
+                    </p>
+                  ) : (
+                    conversations.map((c) => (
+                      <div
+                        key={c._id}
+                        className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 text-xs transition ${
+                          activeConversationId === c._id
+                            ? "border-teal-300 bg-teal-50/70"
+                            : "border-slate-200/70 bg-white hover:bg-slate-50"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            dispatch(loadConversation(c._id));
+                            setShowHistory(false);
+                          }}
+                          className="flex-1 min-w-0 text-left cursor-pointer"
+                        >
+                          <p className="font-semibold text-slate-800 truncate">{c.title}</p>
+                          <p className="text-[10px] text-slate-400">
+                            {c.messageCount || 0} messages
+                          </p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => dispatch(deleteConversation(c._id))}
+                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                          title="Delete conversation"
+                          aria-label="Delete conversation"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : (
+              /* Messages Thread */
               <div className="flex-1 overflow-y-auto p-4 space-y-3">
                 {chatMessages.map((msg, i) => (
                   <div
@@ -249,6 +346,7 @@ export function App() {
                   </div>
                 )}
               </div>
+              )}
 
               {/* Input Bar */}
               <form onSubmit={handleSendChat} className="border-t border-slate-100 p-3 flex gap-2">
