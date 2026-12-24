@@ -136,7 +136,54 @@ const dayPlanSchema = new mongoose.Schema(
     },
     promptVersion: {
       type: String,
-      default: "v0",
+      default: "v2",
+    },
+    status: {
+      type: String,
+      enum: ["suggested", "accepted", "rejected", "edited"],
+      default: "suggested",
+      index: true,
+    },
+    acceptedAt: {
+      type: Date,
+      default: null,
+    },
+    availableMinutes: {
+      type: Number,
+      default: 360,
+    },
+    totalScheduledMinutes: {
+      type: Number,
+      default: 0,
+    },
+    validationScore: {
+      type: Number,
+      min: 0,
+      max: 1,
+      default: 1,
+    },
+    validationNotes: {
+      type: [String],
+      default: [],
+    },
+    workflowIterations: {
+      type: Number,
+      default: 1,
+      min: 1,
+      max: 3,
+    },
+    tokenUsage: {
+      inputTokens: { type: Number, default: 0 },
+      outputTokens: { type: Number, default: 0 },
+      totalTokens: { type: Number, default: 0 },
+    },
+    estimatedCostUsd: {
+      type: Number,
+      default: 0,
+    },
+    userEdits: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
     },
   },
   {

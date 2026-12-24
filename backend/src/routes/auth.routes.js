@@ -2,6 +2,7 @@ import express from "express";
 import {
   register,
   login,
+  refresh,
   logout,
   getMe,
   updateProfile,
@@ -23,6 +24,7 @@ const router = express.Router();
 
 router.post("/register", validate(registerValidationRules), register);
 router.post("/login", validate(loginValidationRules), login);
+router.post("/refresh", refresh);
 router.post("/logout", logout);
 
 router.post(

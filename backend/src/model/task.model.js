@@ -92,7 +92,25 @@ const taskSchema = new mongoose.Schema(
     estimatedDuration: {
       type: Number,
       min: [1, "Estimated duration must be at least 1 minute"],
+      default: 30,
     },
+    importance: {
+      type: Number,
+      min: [1, "Importance must be between 1 and 5"],
+      max: [5, "Importance must be between 1 and 5"],
+      default: 3,
+    },
+    energyRequired: {
+      type: String,
+      enum: ["low", "medium", "high"],
+      default: "medium",
+    },
+    dependencies: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Task",
+      },
+    ],
     actualDuration: {
       type: Number,
       min: [0, "Actual duration cannot be negative"],

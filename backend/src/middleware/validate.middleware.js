@@ -198,6 +198,21 @@ export const createTaskValidationRules = [
     .optional()
     .isInt({ min: 1 })
     .withMessage("Estimated duration must be at least 1 minute"),
+
+  body("importance")
+    .optional()
+    .isInt({ min: 1, max: 5 })
+    .withMessage("Importance must be between 1 and 5"),
+
+  body("energyRequired")
+    .optional()
+    .isIn(["low", "medium", "high"])
+    .withMessage("Energy required must be 'low', 'medium', or 'high'"),
+
+  body("dependencies")
+    .optional()
+    .isArray()
+    .withMessage("Dependencies must be an array of task IDs"),
 ];
 
 export const updateTaskValidationRules = [
@@ -228,6 +243,26 @@ export const updateTaskValidationRules = [
     .optional({ values: "falsy" })
     .isISO8601()
     .withMessage("Due date must be a valid ISO8601 date"),
+
+  body("estimatedDuration")
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage("Estimated duration must be at least 1 minute"),
+
+  body("importance")
+    .optional()
+    .isInt({ min: 1, max: 5 })
+    .withMessage("Importance must be between 1 and 5"),
+
+  body("energyRequired")
+    .optional()
+    .isIn(["low", "medium", "high"])
+    .withMessage("Energy required must be 'low', 'medium', or 'high'"),
+
+  body("dependencies")
+    .optional()
+    .isArray()
+    .withMessage("Dependencies must be an array of task IDs"),
 ];
 
 export const mongoIdParamRule = [

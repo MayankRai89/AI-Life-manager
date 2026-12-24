@@ -117,6 +117,32 @@ const userSchema = new mongoose.Schema(
       consentedAt: {
         type: Date,
       },
+      withdrawnAt: {
+        type: Date,
+        default: null,
+      },
+      privacyPolicyVersion: {
+        type: String,
+        default: "2026-12-24",
+      },
+    },
+
+    // DPDP Act 2023 §9 safeguard for users under 18
+    parentalConsent: {
+      confirmed: {
+        type: Boolean,
+        default: false,
+      },
+      guardianName: {
+        type: String,
+        trim: true,
+        maxlength: 100,
+        default: "",
+      },
+      confirmedAt: {
+        type: Date,
+        default: null,
+      },
     },
 
     onboardingCompleted: {

@@ -8,15 +8,38 @@ import {
   buildContextExtractionPrompt,
   buildNudgePrompt,
 } from "./promptTemplate.js";
+import {
+  classifyProviderError,
+  estimateCostUsd,
+  isProviderAvailable,
+  recordProviderSuccess,
+  recordProviderFailure,
+  getProviderTelemetry,
+} from "./providerMetrics.js";
+import {
+  dayPlanOutputSchema,
+  taskPrioritizationOutputSchema,
+  nudgeOutputSchema,
+  contextExtractionOutputSchema,
+  validateWithSchema,
+} from "./schemas.js";
+import { buildCacheKey, getCachedValue, setCachedValue } from "./cache.js";
 
-/** Per-provider fetch timeout — prevents one slow provider from blocking fallback/fanout */
-const PROVIDER_TIMEOUT_MS = 10000;
+const PROVIDER_TIMEOUT_MS = Number.parseInt(
+  process.env.AI_PROVIDER_TIMEOUT_MS || "10000",
+  10
+);
+const MAX_RETRIES_PER_PROVIDER = Number.parseInt(
+  process.env.AI_PROVIDER_RETRIES || "1",
+  10
+);
 
-/** Default AI mode: 'fallback' | 'fanout' */
 export const AI_MODE = process.env.AI_MODE || "fallback";
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /**
- * Parses and extracts JSON object safely from raw text or markdown fence
+ * Parses and extracts JSON object safely from raw text or markdown fence.
  */
 export const extractAndParseJSON = (text) => {
   if (!text || typeof text !== "string") return null;
@@ -40,32 +63,18 @@ export const extractAndParseJSON = (text) => {
   }
 };
 
-/**
- * Validates the parsed JSON shape for a DayPlan:
- * Required: summary (string), focusTasks (array), wellnessActivities (array), notes (string)
- */
-export const validateDayPlanShape = (data) => {
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
-    return false;
-  }
-  if (typeof data.summary !== "string" || !data.summary.trim()) {
-    return false;
-  }
-  if (!Array.isArray(data.focusTasks)) {
-    return false;
-  }
-  if (!Array.isArray(data.wellnessActivities)) {
-    return false;
-  }
-  if (data.notes !== undefined && typeof data.notes !== "string") {
-    return false;
-  }
-  return true;
-};
+export const validateDayPlanShape = (data) =>
+  validateWithSchema(dayPlanOutputSchema, data).success;
 
-/**
- * Configurable provider order (default: Gemini, Mistral, Cohere)
- */
+export const validateTaskPrioritizationShape = (data) =>
+  validateWithSchema(taskPrioritizationOutputSchema, data).success;
+
+export const validateNudgeShape = (data) =>
+  validateWithSchema(nudgeOutputSchema, data).success;
+
+export const validateContextExtractionShape = (data) =>
+  validateWithSchema(contextExtractionOutputSchema, data).success;
+
 export const getProviderOrder = () => {
   const envOrder = process.env.AI_PROVIDER_ORDER;
   if (envOrder) {
@@ -78,18 +87,17 @@ export const getProviderOrder = () => {
   return ["gemini", "mistral", "cohere"];
 };
 
-/**
- * ============================================================
- * AI PROVIDER ADAPTERS
- * ============================================================
- * Each adapter wraps a different AI provider API and returns
- * a normalized response with: { text, provider, duration, error }
- * ============================================================
- */
+const normalizeTokenUsage = (raw = {}) => {
+  const inputTokens = Number(raw.inputTokens) || 0;
+  const outputTokens = Number(raw.outputTokens) || 0;
+  const totalTokens = Number(raw.totalTokens) || inputTokens + outputTokens;
+  return { inputTokens, outputTokens, totalTokens };
+};
 
-/**
- * Provider 1: Google Gemini
- */
+// ============================================================
+// PROVIDER ADAPTERS (normalized: text, provider, duration, tokenUsage, error, errorType, retryable)
+// ============================================================
+
 const callGemini = async (prompt, temperature = 0.7, maxTokens = 1024) => {
   const start = Date.now();
   const controller = new AbortController();
@@ -99,12 +107,21 @@ const callGemini = async (prompt, temperature = 0.7, maxTokens = 1024) => {
       process.env.GOOGLE_API_KEY ||
       process.env.GEMINI_API_KEY ||
       process.env.GEMNI_API;
-    if (!apiKey) throw new Error("Gemini API key not configured");
+    if (!apiKey) {
+      const cls = classifyProviderError("Gemini API key not configured", 401);
+      return {
+        provider: "gemini",
+        text: null,
+        duration: Date.now() - start,
+        tokenUsage: normalizeTokenUsage(),
+        error: "Gemini API key not configured",
+        errorType: cls.type,
+        retryable: false,
+      };
+    }
 
     const model =
-      process.env.GEMINI_MODEL ||
-      process.env.GOOGLE_MODEL ||
-      "gemini-2.0-flash";
+      process.env.GEMINI_MODEL || process.env.GOOGLE_MODEL || "gemini-2.0-flash";
 
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
@@ -119,47 +136,74 @@ const callGemini = async (prompt, temperature = 0.7, maxTokens = 1024) => {
             maxOutputTokens: Math.max(maxTokens, 512),
           },
         }),
-      },
+      }
     );
 
     const data = await response.json();
-    if (!response.ok)
-      throw new Error(data?.error?.message || "Gemini API error");
+    if (!response.ok) {
+      const msg = data?.error?.message || "Gemini API error";
+      const cls = classifyProviderError(msg, response.status);
+      throw Object.assign(new Error(msg), { errorType: cls.type, retryable: cls.retryable });
+    }
 
     const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    const meta = data?.usageMetadata || {};
+    const tokenUsage = normalizeTokenUsage({
+      inputTokens: meta.promptTokenCount,
+      outputTokens: meta.candidatesTokenCount,
+      totalTokens: meta.totalTokenCount,
+    });
+
     return {
       provider: "gemini",
       text: text.trim(),
       duration: Date.now() - start,
+      tokenUsage,
       error: null,
+      errorType: null,
+      retryable: false,
     };
   } catch (err) {
     const msg =
       err.name === "AbortError"
         ? `Gemini timeout (>${PROVIDER_TIMEOUT_MS}ms)`
         : err.message;
-    logger.warn(`[AI] Gemini failed: ${msg}`);
+    const cls = err.errorType
+      ? { type: err.errorType, retryable: Boolean(err.retryable) }
+      : classifyProviderError(msg);
+    logger.warn(`[AI] Gemini failed (${cls.type}): ${msg}`);
     return {
       provider: "gemini",
       text: null,
       duration: Date.now() - start,
+      tokenUsage: normalizeTokenUsage(),
       error: msg,
+      errorType: cls.type,
+      retryable: cls.retryable,
     };
   } finally {
     clearTimeout(timer);
   }
 };
 
-/**
- * Provider 2: Mistral AI
- */
 const callMistral = async (prompt, temperature = 0.7, maxTokens = 1024) => {
   const start = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
   try {
     const apiKey = process.env.MISTRALAI_API_KEY;
-    if (!apiKey) throw new Error("Mistral API key not configured");
+    if (!apiKey) {
+      const cls = classifyProviderError("Mistral API key not configured", 401);
+      return {
+        provider: "mistral",
+        text: null,
+        duration: Date.now() - start,
+        tokenUsage: normalizeTokenUsage(),
+        error: "Mistral API key not configured",
+        errorType: cls.type,
+        retryable: false,
+      };
+    }
 
     const response = await fetch("https://api.mistral.ai/v1/chat/completions", {
       method: "POST",
@@ -169,7 +213,7 @@ const callMistral = async (prompt, temperature = 0.7, maxTokens = 1024) => {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: "mistral-small-latest",
+        model: process.env.MISTRAL_MODEL || "mistral-small-latest",
         messages: [{ role: "user", content: prompt }],
         temperature,
         max_tokens: maxTokens,
@@ -177,45 +221,70 @@ const callMistral = async (prompt, temperature = 0.7, maxTokens = 1024) => {
     });
 
     const data = await response.json();
-    if (!response.ok)
-      throw new Error(
-        data?.message || data?.error?.message || "Mistral API error",
-      );
+    if (!response.ok) {
+      const msg = data?.message || data?.error?.message || "Mistral API error";
+      const cls = classifyProviderError(msg, response.status);
+      throw Object.assign(new Error(msg), { errorType: cls.type, retryable: cls.retryable });
+    }
 
     const text = data?.choices?.[0]?.message?.content || "";
+    const usage = data?.usage || {};
+    const tokenUsage = normalizeTokenUsage({
+      inputTokens: usage.prompt_tokens,
+      outputTokens: usage.completion_tokens,
+      totalTokens: usage.total_tokens,
+    });
+
     return {
       provider: "mistral",
       text: text.trim(),
       duration: Date.now() - start,
+      tokenUsage,
       error: null,
+      errorType: null,
+      retryable: false,
     };
   } catch (err) {
     const msg =
       err.name === "AbortError"
         ? `Mistral timeout (>${PROVIDER_TIMEOUT_MS}ms)`
         : err.message;
-    logger.warn(`[AI] Mistral failed: ${msg}`);
+    const cls = err.errorType
+      ? { type: err.errorType, retryable: Boolean(err.retryable) }
+      : classifyProviderError(msg);
+    logger.warn(`[AI] Mistral failed (${cls.type}): ${msg}`);
     return {
       provider: "mistral",
       text: null,
       duration: Date.now() - start,
+      tokenUsage: normalizeTokenUsage(),
       error: msg,
+      errorType: cls.type,
+      retryable: cls.retryable,
     };
   } finally {
     clearTimeout(timer);
   }
 };
 
-/**
- * Provider 3: Cohere
- */
 const callCohere = async (prompt, temperature = 0.7, maxTokens = 1024) => {
   const start = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
   try {
     const apiKey = process.env.COHERE_API_KEY;
-    if (!apiKey) throw new Error("Cohere API key not configured");
+    if (!apiKey) {
+      const cls = classifyProviderError("Cohere API key not configured", 401);
+      return {
+        provider: "cohere",
+        text: null,
+        duration: Date.now() - start,
+        tokenUsage: normalizeTokenUsage(),
+        error: "Cohere API key not configured",
+        errorType: cls.type,
+        retryable: false,
+      };
+    }
 
     const response = await fetch("https://api.cohere.com/v2/chat", {
       method: "POST",
@@ -226,7 +295,7 @@ const callCohere = async (prompt, temperature = 0.7, maxTokens = 1024) => {
         "X-Client-Name": "ai-life-manager",
       },
       body: JSON.stringify({
-        model: "command-a-03-2025",
+        model: process.env.COHERE_MODEL || "command-a-03-2025",
         messages: [{ role: "user", content: prompt }],
         temperature,
         max_tokens: maxTokens,
@@ -234,66 +303,49 @@ const callCohere = async (prompt, temperature = 0.7, maxTokens = 1024) => {
     });
 
     const data = await response.json();
-    if (!response.ok) throw new Error(data?.message || "Cohere API error");
+    if (!response.ok) {
+      const msg = data?.message || "Cohere API error";
+      const cls = classifyProviderError(msg, response.status);
+      throw Object.assign(new Error(msg), { errorType: cls.type, retryable: cls.retryable });
+    }
 
     const text = data?.message?.content?.[0]?.text || "";
+    const tokens = data?.usage?.billed_units || data?.usage?.tokens || {};
+    const tokenUsage = normalizeTokenUsage({
+      inputTokens: tokens.input_tokens,
+      outputTokens: tokens.output_tokens,
+    });
+
     return {
       provider: "cohere",
       text: text.trim(),
       duration: Date.now() - start,
+      tokenUsage,
       error: null,
+      errorType: null,
+      retryable: false,
     };
   } catch (err) {
     const msg =
       err.name === "AbortError"
         ? `Cohere timeout (>${PROVIDER_TIMEOUT_MS}ms)`
         : err.message;
-    logger.warn(`[AI] Cohere failed: ${msg}`);
+    const cls = err.errorType
+      ? { type: err.errorType, retryable: Boolean(err.retryable) }
+      : classifyProviderError(msg);
+    logger.warn(`[AI] Cohere failed (${cls.type}): ${msg}`);
     return {
       provider: "cohere",
       text: null,
       duration: Date.now() - start,
+      tokenUsage: normalizeTokenUsage(),
       error: msg,
+      errorType: cls.type,
+      retryable: cls.retryable,
     };
   } finally {
     clearTimeout(timer);
   }
-};
-
-/**
- * ============================================================
- * RESPONSE SCORER
- * ============================================================
- * Scores each provider response by quality, structure, and speed.
- * Returns a numeric score used to pick the best response.
- * ============================================================
- */
-const scoreResponse = (result) => {
-  if (!result || result.error || !result.text) return 0;
-
-  let score = 0;
-  const wordCount = result.text.split(/\s+/).length;
-
-  // Quality: reward detailed responses (max 40 pts)
-  score += Math.min(wordCount / 10, 40);
-
-  // Structure: reward organized content with lists / headings
-  const hasStructure =
-    result.text.includes("\n") ||
-    result.text.includes("•") ||
-    result.text.includes("**") ||
-    result.text.includes("-") ||
-    /\d\./.test(result.text);
-  if (hasStructure) score += 20;
-
-  // Speed: penalize slow responses (ideal < 2s, max penalty -30)
-  const speedPenalty = Math.max(0, (result.duration - 2000) / 100);
-  score -= Math.min(speedPenalty, 30);
-
-  // Penalize very short / incomplete responses
-  if (wordCount < 10) score -= 20;
-
-  return Math.max(0, score);
 };
 
 const providerCallers = {
@@ -303,13 +355,62 @@ const providerCallers = {
 };
 
 /**
- * ============================================================
- * ORCHESTRATOR MODE 1: Fallback Runner
- * ============================================================
- * Sequentially tries providers in configurable order (default: Gemini, Mistral, Cohere).
- * Advances to next provider only if call throws, times out, or fails schema validation.
- * Stops at first valid result. Returns { data, providerUsed, latencyMs }.
- * ============================================================
+ * Invokes a single provider with exponential backoff + jitter on transient errors only.
+ */
+async function invokeWithRetry(providerName, caller, prompt, temperature, maxTokens) {
+  const maxAttempts = process.env.NODE_ENV === "test" ? 1 : 1 + MAX_RETRIES_PER_PROVIDER;
+  let lastResult = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    lastResult = await caller(prompt, temperature, maxTokens);
+    if (!lastResult.error && lastResult.text) {
+      return lastResult;
+    }
+    if (!lastResult.retryable || attempt === maxAttempts) {
+      return lastResult;
+    }
+    const baseDelay = 250 * Math.pow(2, attempt - 1);
+    const jitter = Math.floor(Math.random() * 150);
+    await sleep(baseDelay + jitter);
+  }
+  return lastResult;
+}
+
+/**
+ * Quality-oriented response scorer for fanout mode.
+ * Prioritizes schema correctness, contextual structure, and latency — NOT raw word count.
+ */
+const scoreResponse = (result, schemaValidator, parsedData) => {
+  if (!result || result.error || !result.text) return 0;
+  let score = 50;
+
+  if (schemaValidator) {
+    if (parsedData) score += 30;
+    else return 0;
+    if (typeof parsedData.summary === "string" && parsedData.summary.length >= 20) {
+      score += 10;
+    }
+    if (Array.isArray(parsedData.focusTasks) && parsedData.focusTasks.length > 0) {
+      score += 10;
+    }
+    if (Array.isArray(parsedData.tasks) && parsedData.tasks.length > 0) {
+      score += 10;
+    }
+  } else {
+    const trimmed = result.text.trim();
+    if (trimmed.length >= 40 && trimmed.length <= 2500) score += 25;
+    if (/\n|-|\d\./.test(trimmed)) score += 10;
+  }
+
+  // Gentle latency penalty (up to -20)
+  const latencyPenalty = Math.max(0, (result.duration - 1500) / 250);
+  score -= Math.min(latencyPenalty, 20);
+
+  return Math.max(1, Number(score.toFixed(1)));
+};
+
+/**
+ * Sequential Fallback Runner with circuit breakers & schema validation.
  */
 export const executeFallback = async (
   prompt,
@@ -320,16 +421,29 @@ export const executeFallback = async (
   const order = getProviderOrder();
   const errors = [];
   const start = Date.now();
+  const enforceBreakers = process.env.NODE_ENV !== "test";
 
   for (const providerName of order) {
     const caller = providerCallers[providerName];
     if (!caller) continue;
 
+    if (enforceBreakers && !isProviderAvailable(providerName)) {
+      errors.push(`${providerName}: circuit open`);
+      continue;
+    }
+
     logger.info(`[AI Orchestrator: Fallback] Trying provider '${providerName}'...`);
     try {
-      const result = await caller(prompt, temperature, maxTokens);
+      const result = await invokeWithRetry(
+        providerName,
+        caller,
+        prompt,
+        temperature,
+        maxTokens
+      );
       if (result.error || !result.text) {
         const errMsg = result.error || "Empty response";
+        recordProviderFailure(providerName, errMsg, result.errorType || "empty");
         errors.push(`${providerName}: ${errMsg}`);
         logger.warn(`[AI Orchestrator: Fallback] ${providerName} unavailable: ${errMsg}`);
         continue;
@@ -340,6 +454,7 @@ export const executeFallback = async (
         const parsedJson = extractAndParseJSON(result.text);
         if (!parsedJson || !schemaValidator(parsedJson)) {
           const validationErr = `${providerName}: Response failed schema validation`;
+          recordProviderFailure(providerName, validationErr, "schema_invalid");
           errors.push(validationErr);
           logger.warn(`[AI Orchestrator: Fallback] ${validationErr}`);
           continue;
@@ -347,7 +462,15 @@ export const executeFallback = async (
         parsedData = parsedJson;
       }
 
+      const tokenUsage = normalizeTokenUsage(result.tokenUsage);
+      recordProviderSuccess(providerName, result.duration, tokenUsage);
       const latencyMs = Date.now() - start;
+      const estimatedCostUsd = estimateCostUsd(
+        providerName,
+        tokenUsage.inputTokens,
+        tokenUsage.outputTokens
+      );
+
       logger.info(
         `[AI Orchestrator: Fallback] Success with provider '${providerName}' (${latencyMs}ms)`
       );
@@ -356,15 +479,18 @@ export const executeFallback = async (
         data: parsedData,
         providerUsed: result.provider,
         latencyMs,
-        // Backwards-compatibility fields
+        tokenUsage,
+        estimatedCostUsd,
+        cached: false,
         text: result.text,
         provider: result.provider,
         duration: result.duration,
       };
     } catch (err) {
+      const cls = classifyProviderError(err.message);
+      recordProviderFailure(providerName, err.message, cls.type);
       errors.push(`${providerName}: ${err.message}`);
       logger.warn(`[AI Orchestrator: Fallback] Error in ${providerName}: ${err.message}`);
-      continue;
     }
   }
 
@@ -372,13 +498,7 @@ export const executeFallback = async (
 };
 
 /**
- * ============================================================
- * ORCHESTRATOR MODE 2: Fan-Out Runner
- * ============================================================
- * Sends prompt to all providers in parallel, validates schema,
- * scores successful responses, and returns the highest scoring result.
- * Returns { data, providerUsed, latencyMs }.
- * ============================================================
+ * Parallel Fan-Out Runner (use only when AI_MODE=fanout is explicitly chosen).
  */
 export const executeFanout = async (
   prompt,
@@ -387,18 +507,13 @@ export const executeFanout = async (
   schemaValidator = null
 ) => {
   const start = Date.now();
-  logger.debug("[AI Orchestrator: Fanout] Sending to all providers in parallel...");
+  const order = getProviderOrder().filter((p) =>
+    process.env.NODE_ENV === "test" ? true : isProviderAvailable(p)
+  );
+  const targets = order.length > 0 ? order : getProviderOrder();
 
-  const [geminiResult, mistralResult, cohereResult] = await Promise.all([
-    callGemini(prompt, temperature, maxTokens),
-    callMistral(prompt, temperature, maxTokens),
-    callCohere(prompt, temperature, maxTokens),
-  ]);
-
-  const results = [geminiResult, mistralResult, cohereResult];
-
-  logger.debug(
-    `[AI Orchestrator: Fanout] Durations — Gemini: ${geminiResult.duration}ms | Mistral: ${mistralResult.duration}ms | Cohere: ${cohereResult.duration}ms`
+  const results = await Promise.all(
+    targets.map((name) => providerCallers[name](prompt, temperature, maxTokens))
   );
 
   const scored = results.map((r) => {
@@ -408,13 +523,19 @@ export const executeFanout = async (
       parsed = extractAndParseJSON(r.text);
       if (!parsed || !schemaValidator(parsed)) {
         valid = false;
+        recordProviderFailure(r.provider, "Schema validation failed", "schema_invalid");
       }
+    }
+    if (valid) {
+      recordProviderSuccess(r.provider, r.duration, r.tokenUsage);
+    } else if (r.error) {
+      recordProviderFailure(r.provider, r.error, r.errorType || "unknown");
     }
     return {
       ...r,
       parsed,
       valid,
-      score: valid ? scoreResponse(r) : 0,
+      score: valid ? scoreResponse(r, schemaValidator, parsed) : 0,
     };
   });
 
@@ -430,160 +551,171 @@ export const executeFanout = async (
 
   const best = successful.sort((a, b) => b.score - a.score)[0];
   const latencyMs = Date.now() - start;
-
-  logger.info(
-    `[AI Orchestrator: Fanout] Winner: ${best.provider} (score: ${best.score.toFixed(1)}, ${best.duration}ms)`
-  );
+  const tokenUsage = normalizeTokenUsage(best.tokenUsage);
 
   return {
     data: best.parsed !== null ? best.parsed : best.text,
     providerUsed: best.provider,
     latencyMs,
+    tokenUsage,
+    estimatedCostUsd: estimateCostUsd(
+      best.provider,
+      tokenUsage.inputTokens,
+      tokenUsage.outputTokens
+    ),
+    cached: false,
     text: best.text,
     provider: best.provider,
     duration: best.duration,
     allProviders: scored.map(({ provider, duration, score, error, valid }) => ({
       provider,
       duration,
-      score: parseFloat(score.toFixed(1)),
+      score,
       success: valid,
       error: error || (valid ? null : "Schema validation failed"),
     })),
   };
 };
 
-/**
- * Main AI Orchestrator Dispatcher:
- * Switches between 'fallback' and 'fanout' based on AI_MODE env var.
- */
 export const runAIOrchestrator = async (
   prompt,
   temperature = 0.7,
   maxTokens = 1024,
-  schemaValidator = null
+  schemaValidator = null,
+  cacheOptions = null
 ) => {
-  const mode = (process.env.AI_MODE || "fallback").toLowerCase().trim();
-  if (mode === "fanout") {
-    return executeFanout(prompt, temperature, maxTokens, schemaValidator);
+  if (cacheOptions?.key && process.env.NODE_ENV !== "test") {
+    const cached = await getCachedValue(cacheOptions.key);
+    if (cached) {
+      return { ...cached, cached: true };
+    }
   }
-  return executeFallback(prompt, temperature, maxTokens, schemaValidator);
+
+  const mode = (process.env.AI_MODE || "fallback").toLowerCase().trim();
+  const result =
+    mode === "fanout"
+      ? await executeFanout(prompt, temperature, maxTokens, schemaValidator)
+      : await executeFallback(prompt, temperature, maxTokens, schemaValidator);
+
+  if (cacheOptions?.key && process.env.NODE_ENV !== "test") {
+    await setCachedValue(cacheOptions.key, result, cacheOptions.ttlSeconds || 300);
+  }
+
+  return result;
 };
 
-/** Backwards-compatible export for fanout */
 export const sendToAllProviders = async (
   prompt,
   temperature = 0.7,
   maxTokens = 1024
-) => {
-  return executeFanout(prompt, temperature, maxTokens, null);
-};
+) => executeFanout(prompt, temperature, maxTokens, null);
 
-/**
- * ============================================================
- * HIGH-LEVEL AI ACTIONS
- * ============================================================
- */
+// ============================================================
+// HIGH-LEVEL AI ACTIONS
+// ============================================================
 
-/**
- * Generate a personalized daily plan based on mood + tasks
- * Uses schema validation for { summary, focusTasks, wellnessActivities, notes }
- */
-export const generateDailySuggestion = async ({ user, moodCheckIn, tasks }) => {
+export const generateDailySuggestion = async ({
+  user,
+  moodCheckIn,
+  tasks,
+  goals = [],
+  preferences = null,
+  availableMinutes = 360,
+  feedbackIssues = [],
+  recentCompletionAvg = null,
+}) => {
   const { temperature, maxTokens } = getTemperatureConfig(
     "daily_suggestion",
     moodCheckIn
   );
-  const prompt = dailySuggestionPrompt({ user, moodCheckIn, tasks });
+  const prompt = dailySuggestionPrompt({
+    user,
+    moodCheckIn,
+    tasks,
+    goals,
+    preferences,
+    availableMinutes,
+    feedbackIssues,
+    recentCompletionAvg,
+  });
   return runAIOrchestrator(prompt, temperature, maxTokens, validateDayPlanShape);
 };
 
-/**
- * Validates the parsed JSON shape for task prioritization
- */
-export const validateTaskPrioritizationShape = (data) => {
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
-    return false;
-  }
-  if (!Array.isArray(data.tasks) || data.tasks.length === 0) {
-    return false;
-  }
-  return true;
-};
-
-/**
- * Analyze mood patterns and return wellness insights
- */
 export const analyzeMoodPatterns = async ({ user, analytics, days = 30 }) => {
   const { temperature, maxTokens } = getTemperatureConfig("mood_analysis");
   const prompt = moodAnalysisPrompt({ user, analytics, days });
-  return runAIOrchestrator(prompt, temperature, maxTokens);
+  const cacheKey = buildCacheKey("mood_analysis", {
+    userId: String(user?._id || ""),
+    days,
+    totalEntries: analytics?.summary?.totalEntries || 0,
+    avgMood: analytics?.summary?.avgMood || 0,
+  });
+  return runAIOrchestrator(prompt, temperature, maxTokens, null, {
+    key: cacheKey,
+    ttlSeconds: 600,
+  });
 };
 
-/**
- * Smart task ranking based on current mental state
- */
-export const prioritizeTasks = async ({ user, moodCheckIn, tasks }) => {
+export const prioritizeTasks = async ({
+  user,
+  moodCheckIn,
+  tasks,
+  goals = [],
+  availableMinutes = 360,
+}) => {
   const { temperature, maxTokens } = getTemperatureConfig(
     "task_prioritization",
     moodCheckIn
   );
-  const prompt = taskPrioritizationPrompt({ user, moodCheckIn, tasks });
-  try {
-    return await runAIOrchestrator(
-      prompt,
-      temperature,
-      maxTokens,
-      validateTaskPrioritizationShape
-    );
-  } catch (err) {
-    logger.warn(
-      `[AI] Structured task prioritization failed, falling back to unstructured: ${err.message}`
-    );
-    return runAIOrchestrator(prompt, temperature, maxTokens);
-  }
+  const prompt = taskPrioritizationPrompt({
+    user,
+    moodCheckIn,
+    tasks,
+    goals,
+    availableMinutes,
+  });
+  return runAIOrchestrator(
+    prompt,
+    temperature,
+    maxTokens,
+    validateTaskPrioritizationShape
+  );
 };
 
-/**
- * Free-form chat with the AI Life Manager
- */
-export const quickChat = async ({ user, message, moodCheckIn = null, tasks = [] }) => {
+export const quickChat = async ({
+  user,
+  message,
+  moodCheckIn = null,
+  tasks = [],
+  goals = [],
+  preferences = null,
+  historyMessages = [],
+}) => {
   const { temperature, maxTokens } = getTemperatureConfig("quick_chat");
-  const prompt = quickChatPrompt({ user, message, moodCheckIn, tasks });
+  const prompt = quickChatPrompt({
+    user,
+    message,
+    moodCheckIn,
+    tasks,
+    goals,
+    preferences,
+    historyMessages,
+  });
   return runAIOrchestrator(prompt, temperature, maxTokens);
 };
 
-/**
- * Extract a short productivity-relevant context summary from a free-text mood note.
- * Uses low temperature (0.2) for consistency.
- * Never throws — returns empty string on any failure so the calling check-in always succeeds.
- *
- * @param {string} note - raw free-text mood note
- * @returns {Promise<string>} derivedContext phrase or empty string
- */
 export const getDerivedContext = async (note) => {
   if (!note || !note.trim()) return "";
   try {
     const { system, user } = buildContextExtractionPrompt(note.trim());
-    // Combine system + user prompt into a single string the orchestrator can send
     const combinedPrompt = `${system}\n\n${user}`;
-    const result = await executeFallback(combinedPrompt, 0.2, 150);
-    const raw = result.data || result.text || "";
-    // result.data may already be parsed; if not, parse it
-    let parsed;
-    if (typeof raw === "object" && raw !== null) {
-      parsed = raw;
-    } else {
-      try {
-        const cleaned = String(raw)
-          .replace(/^```json\s*/i, "")
-          .replace(/^```\s*/i, "")
-          .replace(/```\s*$/i, "")
-          .trim();
-        parsed = JSON.parse(cleaned);
-      } catch {
-        return "";
-      }
-    }
+    const result = await executeFallback(
+      combinedPrompt,
+      0.2,
+      150,
+      validateContextExtractionShape
+    );
+    const parsed = result.data;
     return typeof parsed?.derivedContext === "string"
       ? parsed.derivedContext.trim().slice(0, 200)
       : "";
@@ -593,35 +725,13 @@ export const getDerivedContext = async (note) => {
   }
 };
 
-/**
- * Validates the shape of the Nudge response JSON
- */
-export const validateNudgeShape = (data) => {
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
-    return false;
-  }
-  if (typeof data.nudge !== "string" || !data.nudge.trim()) {
-    return false;
-  }
-  const validCategories = ["eat", "move", "rest", "hydrate", "encouragement"];
-  if (
-    typeof data.category !== "string" ||
-    !validCategories.includes(data.category.toLowerCase().trim())
-  ) {
-    return false;
-  }
-  return true;
-};
-
-/**
- * Get an empathetic in-app nudge based on current state, using fallback runner at temperature 0.8
- */
 export const getNudge = async ({
   user,
   moodCheckIn,
   capacityLevel,
   tasksCompletedToday,
   minutesSinceLastBreak,
+  preferences = null,
 }) => {
   const { system, user: userPrompt } = buildNudgePrompt({
     user,
@@ -629,6 +739,7 @@ export const getNudge = async ({
     capacityLevel,
     tasksCompletedToday,
     minutesSinceLastBreak,
+    preferences,
   });
 
   const combinedPrompt = `${system}\n\n${userPrompt}`;
@@ -641,17 +752,20 @@ export const getNudge = async ({
       validateNudgeShape
     );
 
-    let parsed = null;
-    if (result.data && typeof result.data === "object") {
-      parsed = result.data;
-    } else {
-      parsed = extractAndParseJSON(result.text);
-    }
+    const parsed =
+      result.data && typeof result.data === "object"
+        ? result.data
+        : extractAndParseJSON(result.text);
 
     if (!validateNudgeShape(parsed)) {
-      parsed = {
-        nudge: "Take a steady breath, drink a glass of water, and give your eyes a momentary rest.",
-        category: "hydrate",
+      return {
+        data: {
+          nudge:
+            "Take a steady breath, drink a glass of water, and give your eyes a momentary rest.",
+          category: "hydrate",
+        },
+        providerUsed: "local_fallback",
+        latencyMs: result.latencyMs || 0,
       };
     }
 
@@ -667,7 +781,8 @@ export const getNudge = async ({
     logger.warn(`[AI] getNudge fallback used due to: ${err.message}`);
     return {
       data: {
-        nudge: "Take a steady breath, drink a glass of water, and give your eyes a momentary rest.",
+        nudge:
+          "Take a steady breath, drink a glass of water, and give your eyes a momentary rest.",
         category: "hydrate",
       },
       providerUsed: "local_fallback",
@@ -676,12 +791,16 @@ export const getNudge = async ({
   }
 };
 
+export { getProviderTelemetry };
+
 export default {
   AI_MODE,
   getProviderOrder,
+  getProviderTelemetry,
   validateDayPlanShape,
   validateNudgeShape,
   validateTaskPrioritizationShape,
+  validateContextExtractionShape,
   extractAndParseJSON,
   executeFallback,
   executeFanout,

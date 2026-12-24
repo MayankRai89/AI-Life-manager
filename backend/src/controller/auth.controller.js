@@ -1,24 +1,101 @@
 import crypto from "crypto";
-import { generateToken } from "../services/auth.service.js";
+import mongoose from "mongoose";
+import {
+  generateToken,
+  createRefreshToken,
+  rotateRefreshToken,
+  revokeRefreshToken,
+} from "../services/auth.service.js";
 import User from "../model/user.model.js";
 import Task from "../model/task.model.js";
 import MoodCheckIn from "../model/moodCheckIns.model.js";
 import DayPlan from "../model/dayPlan.model.js";
+import UserPreferences from "../model/userPreferences.model.js";
+import UserGoal from "../model/userGoal.model.js";
+import AIConversation from "../model/aiConversation.model.js";
+import AIMessage from "../model/aiMessage.model.js";
+import UserActivity from "../model/userActivity.model.js";
+import Notification from "../model/notification.model.js";
+import AIRecommendationFeedback from "../model/aiRecommendationFeedback.model.js";
+import RefreshToken from "../model/refreshToken.model.js";
 import sendEmail from "../utils/sendEmail.js";
 
-const getCookieOptions = () => {
-  const isSecure =
-    process.env.COOKIE_SECURE !== undefined
-      ? process.env.COOKIE_SECURE === "true"
-      : process.env.NODE_ENV === "production";
+const isSecureCookie = () =>
+  process.env.COOKIE_SECURE !== undefined
+    ? process.env.COOKIE_SECURE === "true"
+    : process.env.NODE_ENV === "production";
 
+const getAccessCookieOptions = () => {
+  const secure = isSecureCookie();
   return {
     httpOnly: true,
-    secure: isSecure,
-    sameSite: isSecure ? "none" : "lax",
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    secure,
+    sameSite: secure ? "none" : "lax",
+    maxAge: 24 * 60 * 60 * 1000, // Cookie lifespan aligned conservatively; JWT exp enforces actual expiry
   };
 };
+
+const getRefreshCookieOptions = () => {
+  const secure = isSecureCookie();
+  const days = Number.parseInt(process.env.REFRESH_TOKEN_DAYS || "7", 10) || 7;
+  return {
+    httpOnly: true,
+    secure,
+    sameSite: secure ? "none" : "lax",
+    path: "/api/auth",
+    maxAge: days * 24 * 60 * 60 * 1000,
+  };
+};
+
+/**
+ * Deletes all records belonging to a user across every collection.
+ * Uses a MongoDB transaction when supported (Atlas / replica set),
+ * falling back cleanly to sequential deletes on standalone/in-memory MongoDB.
+ */
+async function deleteAllUserData(userId) {
+  const deleteOps = async (session = null) => {
+    const opts = session ? { session } : {};
+    await Promise.all([
+      Task.deleteMany({ userId }, opts),
+      MoodCheckIn.deleteMany({ userId }, opts),
+      DayPlan.deleteMany({ userId }, opts),
+      UserPreferences.deleteMany({ userId }, opts),
+      UserGoal.deleteMany({ userId }, opts),
+      AIMessage.deleteMany({ userId }, opts),
+      AIConversation.deleteMany({ userId }, opts),
+      UserActivity.deleteMany({ userId }, opts),
+      Notification.deleteMany({ userId }, opts),
+      AIRecommendationFeedback.deleteMany({ userId }, opts),
+      RefreshToken.deleteMany({ userId }, opts),
+    ]);
+    await User.findByIdAndDelete(userId, opts);
+  };
+
+  let session = null;
+  try {
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      await deleteOps(session);
+    });
+    return { transactional: true };
+  } catch (err) {
+    // Standalone MongoDB / MongoMemoryServer without replica set throws code 20 or message about transaction numbers
+    const msg = String(err?.message || "");
+    if (
+      err?.code === 20 ||
+      msg.includes("Transaction numbers are only allowed") ||
+      msg.includes("does not support transactions")
+    ) {
+      await deleteOps(null);
+      return { transactional: false };
+    }
+    throw err;
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
+  }
+}
 
 /**
  * @desc    Register a new user
@@ -38,6 +115,7 @@ export const register = async (req, res) => {
       timezone,
       schedule,
       medicalReport,
+      parentalConsent,
     } = req.body;
 
     if (!username || !name || !email || !password) {
@@ -47,6 +125,23 @@ export const register = async (req, res) => {
           "Please provide all required fields: username, name, email, and password.",
       });
     }
+
+    // DPDP Act 2023 §9 safeguard: users under 18 require explicit verifiable parental consent confirmation
+    const numericAge =
+      age !== undefined && age !== null && age !== "" ? Number(age) : null;
+    if (numericAge !== null && numericAge < 18) {
+      if (
+        !parentalConsent?.confirmed ||
+        !String(parentalConsent?.guardianName || "").trim()
+      ) {
+        return res.status(400).json({
+          status: "fail",
+          message:
+            "Users under 18 require parental or legal guardian consent confirmation and guardian name.",
+        });
+      }
+    }
+
     const existingUser = await User.findOne({
       $or: [
         { email: email.toLowerCase() },
@@ -68,6 +163,7 @@ export const register = async (req, res) => {
         });
       }
     }
+
     const userPayload = {
       username: username.trim().toLowerCase(),
       name: name.trim(),
@@ -77,23 +173,41 @@ export const register = async (req, res) => {
       schedule: schedule || {},
       medicalReport: medicalReport || {},
       onboardingCompleted: false,
+      consent: {
+        aiPersonalization: false,
+        privacyPolicyVersion: process.env.PRIVACY_POLICY_VERSION || "2026-12-24",
+      },
     };
 
     if (phoneNumber && phoneNumber.trim()) {
       userPayload.phoneNumber = phoneNumber.trim();
     }
-    if (age !== undefined && age !== null && age !== "") {
-      userPayload.age = Number(age);
+    if (numericAge !== null) {
+      userPayload.age = numericAge;
     }
     if (gender) {
       userPayload.gender = gender;
     }
+    if (numericAge !== null && numericAge < 18 && parentalConsent?.confirmed) {
+      userPayload.parentalConsent = {
+        confirmed: true,
+        guardianName: String(parentalConsent.guardianName).trim().slice(0, 100),
+        confirmedAt: new Date(),
+      };
+    }
 
     const newUser = await User.create(userPayload);
+    // Ensure default UserPreferences document exists for this user
+    await UserPreferences.create({ userId: newUser._id }).catch(() => {});
 
     const token = generateToken(newUser._id);
+    const refresh = await createRefreshToken({
+      userId: newUser._id,
+      userAgent: req.headers["user-agent"] || "",
+    });
 
-    res.cookie("token", token, getCookieOptions());
+    res.cookie("token", token, getAccessCookieOptions());
+    res.cookie("refreshToken", refresh.rawToken, getRefreshCookieOptions());
 
     const userResponse = newUser.toObject();
     delete userResponse.password;
@@ -139,7 +253,6 @@ export const register = async (req, res) => {
 export const login = async (req, res) => {
   try {
     const { identifier, username, email, password } = req.body;
-
     const loginIdentifier = identifier || username || email;
 
     if (!loginIdentifier || !password) {
@@ -170,14 +283,19 @@ export const login = async (req, res) => {
       });
     }
 
-    // Treat existing users without onboardingCompleted flag as completed
     if (user.onboardingCompleted === undefined || user.onboardingCompleted === null) {
       user.onboardingCompleted = true;
       await User.updateOne({ _id: user._id }, { $set: { onboardingCompleted: true } });
     }
 
     const token = generateToken(user._id);
-    res.cookie("token", token, getCookieOptions());
+    const refresh = await createRefreshToken({
+      userId: user._id,
+      userAgent: req.headers["user-agent"] || "",
+    });
+
+    res.cookie("token", token, getAccessCookieOptions());
+    res.cookie("refreshToken", refresh.rawToken, getRefreshCookieOptions());
 
     const userResponse = user.toObject();
     delete userResponse.password;
@@ -200,13 +318,64 @@ export const login = async (req, res) => {
 };
 
 /**
- * @desc    Logout user and clear cookie
+ * @desc    Rotate refresh token and issue a fresh access token
+ * @route   POST /api/auth/refresh
+ * @access  Public (requires valid refreshToken cookie or body)
+ */
+export const refresh = async (req, res) => {
+  try {
+    const rawRefreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
+    if (!rawRefreshToken) {
+      return res.status(401).json({
+        status: "fail",
+        message: "No refresh token provided.",
+      });
+    }
+
+    const rotated = await rotateRefreshToken({
+      rawToken: rawRefreshToken,
+      userAgent: req.headers["user-agent"] || "",
+    });
+
+    const user = await User.findById(rotated.userId);
+    if (!user) {
+      return res.status(401).json({
+        status: "fail",
+        message: "User belonging to this token no longer exists.",
+      });
+    }
+
+    res.cookie("token", rotated.accessToken, getAccessCookieOptions());
+    res.cookie("refreshToken", rotated.refreshToken, getRefreshCookieOptions());
+
+    return res.status(200).json({
+      status: "success",
+      token: rotated.accessToken,
+      data: { user },
+    });
+  } catch (error) {
+    res.clearCookie("token", getAccessCookieOptions());
+    res.clearCookie("refreshToken", getRefreshCookieOptions());
+    return res.status(error.statusCode || 401).json({
+      status: "fail",
+      message: error.message || "Could not refresh session.",
+    });
+  }
+};
+
+/**
+ * @desc    Logout user, revoke refresh token, and clear cookies
  * @route   POST /api/auth/logout
  * @access  Public
  */
 export const logout = async (req, res) => {
   try {
-    res.clearCookie("token", getCookieOptions());
+    const rawRefreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
+    if (rawRefreshToken) {
+      await revokeRefreshToken(rawRefreshToken).catch(() => {});
+    }
+    res.clearCookie("token", getAccessCookieOptions());
+    res.clearCookie("refreshToken", getRefreshCookieOptions());
 
     return res.status(200).json({
       status: "success",
@@ -282,7 +451,24 @@ export const updateProfile = async (req, res) => {
           updates.consent = {
             aiPersonalization,
             consentedAt: aiPersonalization ? new Date() : null,
+            withdrawnAt: aiPersonalization ? null : new Date(),
+            privacyPolicyVersion:
+              process.env.PRIVACY_POLICY_VERSION || "2026-12-24",
           };
+          // Keep granular preference in sync
+          await UserPreferences.findOneAndUpdate(
+            { userId: req.user._id },
+            {
+              $set: {
+                "aiConsent.healthFlagsToAI": aiPersonalization,
+                "aiConsent.updatedAt": new Date(),
+                ...(aiPersonalization
+                  ? { "aiConsent.withdrawnAt": null }
+                  : { "aiConsent.withdrawnAt": new Date() }),
+              },
+            },
+            { upsert: true }
+          ).catch(() => {});
         } else if (key === "onboardingCompleted") {
           updates.onboardingCompleted = Boolean(req.body.onboardingCompleted);
         } else {
@@ -347,19 +533,17 @@ export const forgotPassword = async (req, res) => {
       return res.status(200).json(genericResponse);
     }
 
-    // Generate random 32-byte token
     const resetToken = crypto.randomBytes(32).toString("hex");
-
-    // Store SHA-256 hash and 30-min expiry
     user.passwordResetToken = crypto
       .createHash("sha256")
       .update(resetToken)
       .digest("hex");
     user.passwordResetExpires = new Date(Date.now() + 30 * 60 * 1000);
-
     await user.save({ validateBeforeSave: false });
 
-    const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
+    const clientUrl = (process.env.CLIENT_URL || "http://localhost:5173")
+      .split(",")[0]
+      .trim();
     const resetUrl = `${clientUrl}/reset-password/${resetToken}`;
 
     try {
@@ -387,7 +571,7 @@ export const forgotPassword = async (req, res) => {
 };
 
 /**
- * @desc    Reset password using valid token
+ * @desc    Reset password using valid token (revokes all refresh tokens)
  * @route   POST /api/auth/reset-password/:token
  * @access  Public (Rate limited)
  */
@@ -427,11 +611,16 @@ export const resetPassword = async (req, res) => {
       });
     }
 
-    // Set new password (pre-save middleware handles bcrypt hashing)
     user.password = password;
     user.passwordResetToken = undefined;
     user.passwordResetExpires = undefined;
     await user.save();
+
+    // Revoke all active refresh tokens after password reset
+    await RefreshToken.updateMany(
+      { userId: user._id, revokedAt: null },
+      { $set: { revokedAt: new Date() } }
+    );
 
     return res.status(200).json({
       status: "success",
@@ -448,7 +637,7 @@ export const resetPassword = async (req, res) => {
 };
 
 /**
- * @desc    Delete user account and cascade delete all personal data
+ * @desc    Delete user account and cascade delete ALL personal data
  * @route   DELETE /api/auth/me
  * @access  Private
  */
@@ -480,17 +669,10 @@ export const deleteMe = async (req, res) => {
     }
 
     const userId = req.user._id;
+    await deleteAllUserData(userId);
 
-    // Delete user and all of their tasks, mood check-ins and day plans
-    await Promise.all([
-      Task.deleteMany({ userId }),
-      MoodCheckIn.deleteMany({ userId }),
-      DayPlan.deleteMany({ userId }),
-      User.findByIdAndDelete(userId),
-    ]);
-
-    // Clear auth cookie
-    res.clearCookie("token", getCookieOptions());
+    res.clearCookie("token", getAccessCookieOptions());
+    res.clearCookie("refreshToken", getRefreshCookieOptions());
 
     return res.status(200).json({
       status: "success",
@@ -505,5 +687,3 @@ export const deleteMe = async (req, res) => {
     });
   }
 };
-
-
